@@ -1135,6 +1135,7 @@ main > header.app-header { height: 56px; padding: 4px 0; gap: 16px; flex-wrap: n
 .cmaes-constraint-notice button { min-height: 28px; padding: 2px 6px; border: 0; background: transparent; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
 .cmaes-model-controls .live-model-controls input { accent-color: var(--cmaes); }
 .settings-dialog .settings-form .cmaes-mean-settings { margin-top: 4px; }
+.settings-dialog .cmaes-mean-settings legend { position: relative; width: 100%; }
 .settings-dialog .settings-form input[type="number"] { grid-column: 3; grid-row: 1; width: min(12rem, 45vw); min-height: 44px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--control); color: var(--text); font: inherit; font-size: 16px; }
 @media (701px <= width <= 900px) {
   .visual-workspace.play-3d .canvas-controls { flex-wrap: wrap; gap: 4px; }
