@@ -60,10 +60,12 @@ it("keeps dialog actions in the footer and the seed in Experiment", () => {
 
   const model = html.match(/<legend>Model<\/legend>([\s\S]*?)<\/fieldset>/)?.[1];
   expect(model).toContain('aria-label="About bandwidth rule"');
+  expect(model).toContain("<strong>Scott</strong> scales with the group’s spread.");
+  expect(model).toContain("gives full weight to the newest 25");
+  expect(footer).toContain("Optuna 5.1’s TPESampler");
 
   const bandwidth = html.match(/aria-label="About bandwidth"[^>]*>ⓘ<\/button><span[^>]*role="tooltip"[^>]*>([\s\S]*?)<\/span><\/span>/)?.[1];
-  expect(bandwidth).toContain("Width of each Gaussian kernel.");
-  expect(bandwidth).not.toContain("magic clipping");
+  expect(bandwidth).toContain("Dragging switches to the Constant rule.");
 
   const search = html.match(/<legend>Search<\/legend>([\s\S]*?)<\/fieldset>/)?.[1];
   expect(search).toContain("Startup trials");
@@ -95,13 +97,15 @@ it("marks only the guided slider as the coachmark target", () => {
 it("explains candidate sampling and Good for constrained univariate searches", () => {
   const html = renderPanel(undefined, {
     experiment: { page: "play-3d", preset: "quadratic", mode: "univariate", constraint: "disk", settings: twoParamDefaultModelSettings },
+    disableEi: true,
   });
-  expect(html).toContain("Draws this many candidates per coordinate from ℓ and picks the highest ℓ/g for each.");
-  expect(html).toContain("The prior can be the only Good kernel.");
-  expect(html).toContain("Sets the target size of Good. Feasible trials rank first by objective. Infeasible filling uses the least-violating trials to fill empty slots.");
+  expect(html).toContain("For each coordinate, draw this many candidates from ℓ(x)");
+  expect(html).toContain("When Good is empty, the prior acts as its only kernel.");
+  expect(html).toContain("Infeasible filling adding the least-violating trials to open slots when enabled");
+  expect(html).toContain("EI weights need an objective threshold");
   const unconstrained = renderPanel();
-  expect(unconstrained).toContain("Draws this many candidates from ℓ per trial and picks the highest ℓ/g.");
-  expect(unconstrained).toContain("rounded up, and leaves at least one trial in Bad.");
+  expect(unconstrained).toContain("For each trial, draw this many candidates from ℓ(x)");
+  expect(unconstrained).toContain("rounding up and keeping at least one trial in Bad.");
 });
 
 it("disables the Optuna preset when it matches and shows each coordinate's observation width range", () => {

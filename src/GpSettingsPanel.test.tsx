@@ -29,6 +29,19 @@ it("renders the shared settings dialog with GP model and search controls", () =>
   expect(html).toContain("Explore β");
 });
 
+it("renders GP help for the dialog fields and both exploration modes", () => {
+  const { html } = renderPanel();
+  for (const label of ["kernel", "acquisition", "length scale rule", "observation noise", "startup trials", "length scale", "Explore β"]) {
+    expect(html).toMatch(new RegExp(`aria-label="About ${label}"[^>]*>ⓘ</button><span[^>]*role="tooltip"`));
+  }
+  expect(html).toContain("<strong>RBF</strong> assumes an infinitely smooth function.");
+  expect(html).toContain("maximizing the log marginal likelihood");
+  expect(html).toContain("Dragging switches to Manual.");
+  expect(html).toContain("β = 0 favors the lowest predicted mean.");
+  const ei = renderPanel({ ...gpDefaults, acquisition: "ei" }).html;
+  expect(ei).toMatch(/aria-label="About Explore ξ"[^>]*>ⓘ<\/button><span[^>]*role="tooltip"[^>]*>ξ is the margin/);
+});
+
 it("applies and resets the Optuna preset while preserving the dormant manual scale and beta", () => {
   const settings = { ...gpDefaults, lengthScaleRule: "manual", lengthScale: 1.5, beta: 3 } as const;
   const { shell, onChange } = renderPanel(settings);

@@ -73,11 +73,15 @@ it.each(["3d", "top"] as const)("renders CMA-ES layers, settings and markers in 
   expect(html).toContain('aria-label="CMA-ES mean · Gen 0 · m = (0.00, 0.00) · σ = 1.67"');
   expect(html).toContain("Next evaluation ·");
   expect(html).toContain('disabled="">Optuna preset</button>');
-  expect(html).toContain("<legend>Initial mean x₀</legend>");
+  expect(html).toMatch(/<legend>Initial mean x₀ .*aria-label="About initial mean".*role="tooltip".*off-center start.*<\/legend>/);
+  for (const label of ["initial step size", "population size"]) {
+    expect(html).toMatch(new RegExp(`aria-label="About ${label}"[^>]*>ⓘ</button><span[^>]*role="tooltip"`));
+  }
+  expect(html).toContain("A larger population can make each update more reliable");
   const live = html.match(/<section[^>]*aria-label="Live CMA-ES settings"[^>]*>(.*?)<\/section>/)?.[1] ?? "";
   expect(live.match(/type="range"/g)).toHaveLength(2);
-  expect(live).toContain("Initial σ₀");
-  expect(live).toContain("Population λ");
+  expect(live).toMatch(/aria-label="About initial σ₀"[^>]*>ⓘ<\/button><span[^>]*role="tooltip"[^>]*>A larger initial σ₀/);
+  expect(live).toMatch(/aria-label="About population λ"[^>]*>ⓘ<\/button><span[^>]*role="tooltip"[^>]*>Number of trials per generation/);
   expect(live).toContain("6 · Auto");
   expect(html).not.toContain("Good KDE");
 });
