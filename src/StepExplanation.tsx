@@ -21,6 +21,8 @@ import { labHashForStage } from "./shareSearch";
 import { usePlotSize } from "./usePlotSize";
 import { clearSeenHints, completedTaskGuides, guidePlacement, labHintIds, labHints, loadSeenHints, nextLabGuide, saveSeenHints, taskGuideIds, taskGuides, type LabHintId, type LabTaskGuideId } from "./labHints";
 import LabHintBubble, { labHintElementId } from "./LabHintBubble";
+import LabChooseChallenge from "./LabChooseChallenge";
+import { createPredictionState, describeSettingDelta, getCandidateMetrics, resetPredictions, skipPrediction, startChoosePrediction, submitPrediction } from "./labPrediction";
 import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
 import { createProgressState, reduceProgress } from "./labMissions";
@@ -32,8 +34,8 @@ export type LabEvent =
   | { type: "stageEntered"; stage: number }
   | { type: "settingsChanged"; patch: Partial<ExplanationSettings> }
   | { type: "candidateSampled"; index: number; x: number }
-  | { type: "trialEvaluated"; trial: Trial }
-  | { type: "candidatePredicted"; hit: boolean; streak: number };
+  | { type: "candidatePredicted"; hit: boolean; streak: number }
+  | { type: "trialEvaluated"; trial: Trial };
 
 export interface LabGeometry {
   width: number;
@@ -49,7 +51,6 @@ function clientToPlot(svg: SVGSVGElement | null, clientX: number, clientY: numbe
   return matrix ? new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse()) : null;
 }
 
-const acquisitionRevealed = true;
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 const mix = (a: number, b: number, t: number) => a + (b - a) * clamp(t);
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -183,6 +184,14 @@ export default function StepExplanation({
     if (!intro) sectionRef.current?.focus({ preventScroll: true });
   }, [intro]);
   const [stage, setStage] = useState(startingStage);
+  const [prediction, setPrediction] = useState(createPredictionState);
+  const [predictionBatchKey, setPredictionBatchKey] = useState<string | null>(null);
+  const [sensitivity, setSensitivity] = useState<{ message: string } | null>(null);
+  useEffect(() => {
+    if (!sensitivity) return;
+    const timer = window.setTimeout(() => setSensitivity(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [sensitivity]);
   const [chosen, setChosen] = useState<number[]>([]);
   const [autoShown, setAutoShown] = useState(0);
   const [inputX, setInputX] = useState(0);
@@ -251,6 +260,13 @@ export default function StepExplanation({
   }, []);
   const playedNewBest = useRef<number | null>(null);
   const [settings, setSettings] = useState(explanationDefaults);
+  const batchKey = `${rounds}:${preset}:${settings.seed}:${settings.candidates}:${settings.gamma}:${settings.bandwidth}:${settings.priorWeight}:${settings.weights}`;
+  if (stage === 7 && predictionBatchKey !== batchKey) {
+    setPredictionBatchKey(batchKey);
+    setPrediction(startChoosePrediction);
+  }
+  const acquisitionRevealed = stage === 0 || stage === 8
+    || (stage >= 6 && predictionBatchKey === batchKey && prediction.phase === "revealed");
   const [focused, setFocused] = useState<number | null>(null);
   const [inspected, setInspected] = useState<number | null>(null);
   const canvas = usePlotSize();
@@ -279,6 +295,7 @@ export default function StepExplanation({
   }, [stage, strummable]);
   const lessonExample = useMemo(() => ({ ...presetExample, trials: history }), [presetExample, history]);
   const data = useMemo(() => buildExplanation(lessonExample, settings), [lessonExample, settings]);
+  const metrics = useMemo(() => getCandidateMetrics(data), [data]);
   const goodIds = new Set(data.partition.good.map((t) => t.trialId));
   const strumDots: StrumDot[] = strummable ? history.map((trial) => ({
     id: trial.id, x: sx(trial.x), y: goodIds.has(trial.id) ? goodBase : badBase,
@@ -314,7 +331,7 @@ export default function StepExplanation({
   const ratios = ratioPlot.curve;
   const ratioScale = laneCurveHeight;
   const orderedCandidates = data.candidates.map((candidate, index) => ({ candidate, index }));
-  if (acquisitionRevealed) {
+  if (stage === 8 || (stage === 7 && acquisitionRevealed)) {
     orderedCandidates.sort((a, b) => Number(a.index === data.selectedIndex) - Number(b.index === data.selectedIndex));
   }
   // The first three queries have separate input, evaluation, and placement beats.
@@ -349,7 +366,7 @@ export default function StepExplanation({
     "Spread each point into a density on [−5, 5]. Zᵢ is the Gaussian mass in that interval.",
     "Sum weighted kernels into densities.",
     "Roll the dice. Find your next move.",
-    "Which candidate wins?",
+    "Predict the Winner",
     "Evaluate the chosen input. Add the observation.",
   ];
   const densityTerm = (kind: "Good" | "Bad") => p < 4.3
@@ -561,6 +578,7 @@ export default function StepExplanation({
   }
   function enterStage(nextStage: number) {
     if (nextStage === stage) return;
+    setSensitivity(null);
     setStage(nextStage);
     emitLabEvent({ type: "stageEntered", stage: nextStage });
   }
@@ -612,7 +630,38 @@ export default function StepExplanation({
   }
   function change(patch: Partial<ExplanationSettings>) {
     if (intro || controlDisabled) return;
+    const nextSettings = { ...settings, ...patch };
     setSettings((current) => ({ ...current, ...patch }));
+    if (patch.seed === undefined) {
+      const includeWinner = stage >= 6 && acquisitionRevealed && nextSettings.candidates === settings.candidates;
+      const next = patch.gamma !== undefined || includeWinner ? buildExplanation(lessonExample, nextSettings) : data;
+      const winner = next.candidates[next.selectedIndex];
+      const delta = describeSettingDelta({
+        goodCount: data.partition.good.length,
+        totalCount: history.length,
+        candidateCount: settings.candidates,
+        winner: includeWinner ? metrics[data.selectedIndex] : undefined,
+      }, {
+        goodCount: next.partition.good.length,
+        totalCount: history.length,
+        candidateCount: nextSettings.candidates,
+        winner: includeWinner ? { x: winner.params.x, ratio: Math.exp(winner.score) } : undefined,
+      });
+      let message = delta;
+      if (patch.bandwidth !== undefined && patch.bandwidth !== settings.bandwidth) {
+        message = `Bandwidth h = ${patch.bandwidth.toFixed(2)}`;
+      }
+      if (patch.priorWeight !== undefined && patch.priorWeight !== settings.priorWeight) {
+        message = `Prior α = ${patch.priorWeight.toFixed(2)}`;
+      }
+      if (patch.weights !== undefined && patch.weights !== settings.weights) {
+        const labels = { uniform: "Uniform", recency: "Recency", ei: "Improvement" };
+        message = `Weighting · ${labels[patch.weights]}`;
+      }
+      if (message) setSensitivity({ message });
+    } else {
+      setSensitivity(null);
+    }
     if (patch.bandwidth !== undefined && patch.bandwidth !== settings.bandwidth && (allKernels || placed.length > 0)) audio.play("bandwidth", patch.bandwidth);
     if (patch.gamma !== undefined && patch.gamma !== settings.gamma) audio.adjustSplit(splitTrials(history, patch.gamma).good.length, splitTrials(history, settings.gamma).good.length);
     if (patch.priorWeight !== undefined && patch.priorWeight !== settings.priorWeight) audio.play("alpha", patch.priorWeight);
@@ -626,6 +675,21 @@ export default function StepExplanation({
       winnerShifted = Math.abs(winningX - data.candidates[data.selectedIndex].params.x) >= 0.05;
     }
     emitLabEvent({ type: "settingsChanged", patch }, { winnerShifted });
+  }
+  function activateCandidate(index: number) {
+    if (animating) return;
+    setInspected(index);
+    if (stage !== 7 || acquisitionRevealed) return;
+    const next = submitPrediction(prediction, index, data.selectedIndex);
+    const hit = index === data.selectedIndex;
+    setPrediction(next);
+    audio.play(hit ? "predictHit" : "predictMiss");
+    emitLabEvent({ type: "candidatePredicted", hit, streak: next.streak });
+  }
+  function revealAcquisition() {
+    preserveLessonFocus();
+    if (animating) jump(stage);
+    setPrediction(skipPrediction);
   }
   function roll(rest = false) {
     if (animating || visibleDrawn >= settings.candidates) return;
@@ -651,6 +715,7 @@ export default function StepExplanation({
   }
   function move(direction: number) {
     if (intro) return;
+    if (stage === 7 && !acquisitionRevealed && direction > 0) { revealAcquisition(); return; }
     if (animating && direction > 0) { jump(stage); return; }
     if (stage === 1 && initialComplete && direction > 0) return;
     if (rounds === 0 && (animating || (direction > 0 && taskPending))) return;
@@ -711,6 +776,9 @@ export default function StepExplanation({
     audio.stop();
     preserveLessonFocus(true);
     resetHints();
+    setPrediction(resetPredictions());
+    setPredictionBatchKey(null);
+    setSensitivity(null);
     setSplitConfirmed(false);
     setIntro(true); setChosen([]); setAutoShown(0); setInitialComplete(false); setPlaced([]); setAllKernels(false); dispatchSampling({ type: "reset" });
     setPreset(example.objectivePreset);
@@ -869,7 +937,7 @@ export default function StepExplanation({
       if (animating) { jump(stage); return; }
       if (stage !== 1 || intro || initialComplete) return;
       pickAt(event.clientX, event.clientY);
-    }} className="journey-canvas" style={{ "--chart-zoom": screenScale } as CSSProperties} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${labStageNames[stage]}: ${stage === 0 ? 0 : !intro && !initialComplete ? chosen.length + autoShown : stage === 8 && !animating ? history.length + 1 : history.length} observations`}>
+    }} className="journey-canvas" data-choose-revealed={stage === 7 && acquisitionRevealed || undefined} style={{ "--chart-zoom": screenScale } as CSSProperties} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${labStageNames[stage]}: ${stage === 0 ? 0 : !intro && !initialComplete ? chosen.length + autoShown : stage === 8 && !animating ? history.length + 1 : history.length} observations`}>
       <defs><clipPath id="journey-density-clip"><rect x={left} y="0" width={right - left} height={H + 20} /></clipPath></defs>
       <g className="journey-grid" opacity={(1 - project) * 0.3} aria-hidden="true">
         {[-4,-3,-2,-1,0,1,2,3,4].map((x) => <line key={x} x1={sx(x)} x2={sx(x)} y1="35" y2={bottom} />)}
@@ -1034,16 +1102,31 @@ export default function StepExplanation({
           }
           const opacity = sampled * (isWinner ? 1 : (1 - clamp(evaluation / 0.25)));
           if (!intro && i >= drawn) return null;
-          return <g key={`${settings.seed}-${i}`} data-candidate={i} style={pointStyle(x, y, "var(--acquisition)", opacity)}>
+          return <g key={`${settings.seed}-${i}`} data-candidate={i} style={{
+            ...pointStyle(x, y, "var(--acquisition)", opacity),
+            "--lab-choose-rise": stage === 7 && acquisitionRevealed ? `${sampleBase - y}px` : undefined,
+          } as CSSProperties}>
             {stage === 6 && ((sampled > 0 && sampled < 1) || inspected === i || (!intro && i === visibleDrawn - 1)) && <g className="journey-draw-source">
               <circle cx="0" cy={goodBase - Math.exp(candidate.logL) * densityScale - y} r="7" />
               <line x1="0" x2="0" y1={sampleBase - y} y2={goodBase - Math.exp(candidate.logL) * densityScale - y} />
               <text x="10" y={goodBase - Math.exp(candidate.logL) * densityScale - y - 12}>z<tspan dy="0.27em" fontSize="73%">{i + 1}</tspan></text>
             </g>}
-            {stage === 6 && inspected === i && <text className="journey-candidate-label" x="0" y="49" textAnchor="middle">z<tspan dy="0.27em" fontSize="73%">{i + 1}</tspan></text>}
+            {(stage === 6 || !acquisitionRevealed) && inspected === i && <text className="journey-candidate-label" x="0" y={stage === 6 ? 49 : -14} textAnchor="middle">z<tspan dy="0.27em" fontSize="73%">{i + 1}</tspan></text>}
             {isWinner && p >= 7 && <g className="journey-winner-halo" aria-hidden="true"><circle r="13" /><path d="M0,-24 L-5,-32 L5,-32 Z" /></g>}
             {isWinner && revealNewBest && <circle className="lab-new-best-ring" r="17" aria-hidden="true" />}
-            <circle style={{ "--draw-offset": `${goodBase - Math.exp(candidate.logL) * densityScale - sampleBase}px` } as CSSProperties} className={`journey-candidate ${!intro && stage === 6 ? "journey-roll-in" : ""} ${isWinner && p >= 7 ? "winner" : ""}`} r={isWinner && p >= 7 ? 8 : 5} tabIndex={(stage === 6 || stage === 7) && !animating ? 0 : -1} role="button" aria-label={`Candidate z${i + 1} at x ${candidate.params.x.toFixed(1)}${acquisitionRevealed && stage >= 7 ? `, acquisition ${Math.exp(candidate.score).toPrecision(4)}${isWinner ? ", selected" : ""}` : ""}`} onClick={() => setInspected(i)} onFocus={() => setInspected(i)} onMouseEnter={() => setInspected(i)} onMouseLeave={() => setInspected(null)} onBlur={() => setInspected(null)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setInspected(i); } }} />
+            <circle style={{ "--draw-offset": `${goodBase - Math.exp(candidate.logL) * densityScale - sampleBase}px` } as CSSProperties}
+              className={`journey-candidate ${!intro && stage === 6 ? "journey-roll-in" : ""} ${isWinner && p >= 7 ? "winner" : ""}`}
+              r={isWinner && p >= 7 ? 8 : 5} tabIndex={(stage === 6 || stage === 7) && !animating ? 0 : -1} role="button"
+              aria-label={`Candidate z${i + 1} at x ${candidate.params.x.toFixed(1)}${acquisitionRevealed && stage >= 7 ? `, acquisition ${Math.exp(candidate.score).toPrecision(4)}${isWinner ? ", selected" : ""}` : ""}`}
+              onClick={() => activateCandidate(i)} onFocus={() => setInspected(i)} onMouseEnter={() => setInspected(i)}
+              onMouseLeave={(event) => { if (document.activeElement !== event.currentTarget) setInspected(null); }}
+              onBlur={() => setInspected(null)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  if (!event.repeat) activateCandidate(i);
+                }
+              }} />
           </g>;
         })}
       </g>
@@ -1101,7 +1184,7 @@ export default function StepExplanation({
         {activeTask === "split" && <circle className="journey-guide-ring" cx={sx(0)} cy={sy(data.partition.threshold)} r={16 * screenScale} aria-hidden="true" />}
       </g>}
     </svg>
-    {/* lab-slot: choose-overlay */}
+    {!intro && sensitivity && <span className="lab-choose-delta" role="status">{sensitivity.message}</span>}
     </div>
     {/* lab-slot: coach-dock */}
     <div className="journey-coach-dock">
@@ -1128,6 +1211,10 @@ export default function StepExplanation({
       </>}
 
     </div>}
+    {/* lab-slot: choose-overlay */}
+    {!intro && <LabChooseChallenge stage={stage} prediction={prediction} winner={metrics[data.selectedIndex]}
+      guess={prediction.guessedIndex === null ? undefined : metrics[prediction.guessedIndex]}
+      inspected={inspected === null ? undefined : metrics[inspected]} onReveal={revealAcquisition} />}
     <div className="journey-controls">
       <fieldset disabled={stage === 8} aria-disabled={controlDisabled}>
         {(stage === 2 || stage === 3) && <Range hint="gamma" infoDisabled={infoDisabled} hinted={activeHint === "gamma"} name="Good fraction" symbol="γ" value={settings.gamma} min={1 / history.length} max={(history.length - 1) / history.length} step={1 / history.length} onChange={(gamma) => { noteControlUsed("gamma"); change({ gamma: fractionForCount(Math.round(gamma * history.length), history.length) }); }} />}
