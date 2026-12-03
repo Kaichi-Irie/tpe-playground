@@ -253,6 +253,7 @@ export default function StepExplanation({
   useEffect(() => { setSeenHints(loadSeenHints()); }, []);
   const { position: p, jump } = usePlayhead(stage, replay, intro);
   const [history, setHistory] = useState(() => [...presetExample.trials]);
+  const [historyVersion, setHistoryVersion] = useState(0);
   const [progress, setProgress] = useState(() => createProgressState(history));
   const { round: rounds, bestY: currentBestY } = progress;
   const emitLabEvent = useCallback((event: LabEvent, context?: Parameters<typeof reduceProgress>[2]) => {
@@ -260,7 +261,7 @@ export default function StepExplanation({
   }, []);
   const playedNewBest = useRef<number | null>(null);
   const [settings, setSettings] = useState(explanationDefaults);
-  const batchKey = `${rounds}:${preset}:${settings.seed}:${settings.candidates}:${settings.gamma}:${settings.bandwidth}:${settings.priorWeight}:${settings.weights}`;
+  const batchKey = `${historyVersion}:${rounds}:${preset}:${settings.seed}:${settings.candidates}:${settings.gamma}:${settings.bandwidth}:${settings.priorWeight}:${settings.weights}`;
   if (stage === 7 && predictionBatchKey !== batchKey) {
     setPredictionBatchKey(batchKey);
     setPrediction(startChoosePrediction);
@@ -544,6 +545,8 @@ export default function StepExplanation({
     setChosen(inputs); setInputX(value);
     const trials = completeInitialInputs(inputs, preset);
     setHistory(trials);
+    setHistoryVersion((version) => version + 1);
+    setPredictionBatchKey(null);
     setProgress((current) => ({ ...createProgressState(trials), completedMissions: current.completedMissions }));
     setFocused(inputs.length);
   }
@@ -607,6 +610,9 @@ export default function StepExplanation({
     emitLabEvent({ type: "lessonStarted", preset }, { trials: presetExample.trials });
     setIntro(false); enterStage(1); jump(1);
     setHistory([...presetExample.trials]);
+    setHistoryVersion((version) => version + 1);
+    setPredictionBatchKey(null);
+    setSensitivity(null);
     setChosen([]); setAutoShown(0); setInitialComplete(true); setPlaced([]); setAllKernels(false); dispatchSampling({ type: "reset" });
     setFocused(null); setInspected(null);
   }
@@ -682,6 +688,7 @@ export default function StepExplanation({
     if (stage !== 7 || acquisitionRevealed) return;
     const next = submitPrediction(prediction, index, data.selectedIndex);
     const hit = index === data.selectedIndex;
+    if (hit && canvas.ref.current?.contains(document.activeElement)) preserveLessonFocus();
     setPrediction(next);
     audio.play(hit ? "predictHit" : "predictMiss");
     emitLabEvent({ type: "candidatePredicted", hit, streak: next.streak });
@@ -715,8 +722,8 @@ export default function StepExplanation({
   }
   function move(direction: number) {
     if (intro) return;
-    if (stage === 7 && !acquisitionRevealed && direction > 0) { revealAcquisition(); return; }
     if (animating && direction > 0) { jump(stage); return; }
+    if (stage === 7 && !acquisitionRevealed && direction > 0) { revealAcquisition(); return; }
     if (stage === 1 && initialComplete && direction > 0) return;
     if (rounds === 0 && (animating || (direction > 0 && taskPending))) return;
     if (stage === 6 && direction > 0) finishTasks(["sample"]);
@@ -733,6 +740,7 @@ export default function StepExplanation({
     if (stage === 8 && direction === 1) {
       skipTutorial();
       setHistory((current) => [...current, nextTrial]);
+      setHistoryVersion((version) => version + 1);
       emitLabEvent({ type: "trialEvaluated", trial: nextTrial });
       setSplitConfirmed(false);
       dispatchSampling({ type: "reset" }); setPlaced([]); setAllKernels(false);
@@ -755,6 +763,9 @@ export default function StepExplanation({
     const nextExample = nextPreset === example.objectivePreset ? example : exampleFor(nextPreset);
     setPreset(nextPreset);
     setHistory([...nextExample.trials]);
+    setHistoryVersion((version) => version + 1);
+    setPredictionBatchKey(null);
+    setSensitivity(null);
     setChosen([]);
     setAutoShown(0);
     setInputX(0);
@@ -782,7 +793,7 @@ export default function StepExplanation({
     setSplitConfirmed(false);
     setIntro(true); setChosen([]); setAutoShown(0); setInitialComplete(false); setPlaced([]); setAllKernels(false); dispatchSampling({ type: "reset" });
     setPreset(example.objectivePreset);
-    setHistory([...example.trials]); setSettings(explanationDefaults);
+    setHistory([...example.trials]); setHistoryVersion((version) => version + 1); setSettings(explanationDefaults);
     playedNewBest.current = null;
     emitLabEvent({ type: "lessonReset", preset: example.objectivePreset }, { trials: example.trials, resetReason: "restart" });
     setFocused(null); setInspected(null); jump(0); enterStage(0); setReplay((v) => v + 1);
@@ -932,9 +943,13 @@ export default function StepExplanation({
       if (!point) return;
       setInputX(Math.round(Math.max(-5, Math.min(5, (point.x - left) / (right - left) * 10 - 5)) * 10) / 10);
     }} onPointerUp={finishKernelStrum} onPointerCancel={finishKernelStrum} onLostPointerCapture={finishKernelStrum}
-      onPointerLeave={finishKernelStrum} onClick={(event) => {
+      onPointerLeave={finishKernelStrum} onClickCapture={(event) => {
+      if (!animating) return;
+      event.preventDefault();
+      event.stopPropagation();
+      jump(stage);
+    }} onClick={(event) => {
       if (event.defaultPrevented || (event.target as Element).closest("[role=button], button, a, input, select, textarea")) return;
-      if (animating) { jump(stage); return; }
       if (stage !== 1 || intro || initialComplete) return;
       pickAt(event.clientX, event.clientY);
     }} className="journey-canvas" data-choose-revealed={stage === 7 && acquisitionRevealed || undefined} style={{ "--chart-zoom": screenScale } as CSSProperties} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${labStageNames[stage]}: ${stage === 0 ? 0 : !intro && !initialComplete ? chosen.length + autoShown : stage === 8 && !animating ? history.length + 1 : history.length} observations`}>
@@ -1172,7 +1187,10 @@ export default function StepExplanation({
         onKeyDown={(event) => {
           if (!["ArrowUp", "ArrowDown", "Enter", " "].includes(event.key)) return;
           event.preventDefault(); event.stopPropagation();
-          if (animating) return;
+          if (animating) {
+            if (event.key === " ") jump(stage);
+            return;
+          }
           if (event.key === "ArrowUp" || event.key === "ArrowDown") {
             const count = Math.max(1, Math.min(history.length - 1, data.partition.good.length + (event.key === "ArrowUp" ? 1 : -1)));
             change({ gamma: fractionForCount(count, history.length) });
