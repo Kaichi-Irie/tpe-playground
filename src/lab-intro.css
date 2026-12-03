@@ -1,0 +1,91 @@
+.lab-intro .lab-plot-explore {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.lab-explore-question {
+  justify-self: end;
+  text-align: end;
+  font-size: var(--type-md);
+}
+
+.lab-intro .lab-log {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.lab-terminal .lab-log > div[data-active],
+.lab-terminal .lab-log > div[data-active] b {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.lab-log > div:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+.lab-intro-plot svg text {
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+
+.lab-intro-plot svg {
+  cursor: crosshair;
+}
+
+.lab-intro-plot .lab-objective-curve {
+  animation-duration: 140ms;
+}
+
+.lab-point {
+  cursor: default;
+}
+
+.lab-point:focus-visible {
+  outline: none;
+}
+
+.lab-intro-plot .lab-point-hit {
+  fill: transparent;
+}
+
+.lab-intro-plot .lab-point-ring {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 2;
+  pointer-events: none;
+}
+
+.lab-point[data-active] .lab-point-dot { fill: var(--accent); }
+.lab-point[data-active] .lab-point-ring,
+.lab-point:focus-visible .lab-point-ring { stroke: var(--accent); }
+
+.lab-plot-guide,
+.lab-plot-readout,
+.lab-next { pointer-events: none; }
+
+.lab-plot-guide line {
+  stroke: var(--muted);
+  stroke-dasharray: 2 4;
+  opacity: .6;
+}
+
+.lab-plot-readout rect {
+  fill: var(--surface);
+  stroke: var(--border);
+}
+
+.lab-plot-readout text {
+  fill: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: calc(12 * var(--chart-px));
+}
+
+.lab-trial-readout rect { stroke: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-intro-plot .lab-objective-curve { animation: none; }
+}

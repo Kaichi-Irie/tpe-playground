@@ -2,11 +2,7 @@ import { expect, test } from "vitest";
 // @ts-expect-error Node's built-in filesystem is available in Vitest without Node types.
 import { readFileSync } from "node:fs";
 
-const stylesheets = [
-  "style.css",
-  "step-explanation.css",
-];
-const stylesheetContents = stylesheets.map((file) =>
+const stylesheets = ["style.css", "step-explanation.css", "lab-intro.css"].map((file) =>
   (readFileSync(new URL(file, import.meta.url), "utf8") as string).replace(/\/\*[\s\S]*?\*\//g, ""),
 );
 
@@ -34,7 +30,7 @@ const responsiveExceptions = new Map([
 
 // SVG roots expose the base size for chart geometry and inherited text.
 const chartRoots = new Set([".chart-scroll svg", ".comparison-chart svg", ".scene-play-3d", ".journey-canvas", ".lab-intro-plot svg"]);
-const rules = stylesheetContents.flatMap((css) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]);
+const rules = stylesheets.flatMap((css) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]);
 
 test("all fluid type references resolve to current root tokens", () => {
   const root = rules.filter(([, selector]) => selector.trim() === ":root").map(([, , declarations]) => declarations).join("\n");
@@ -42,7 +38,7 @@ test("all fluid type references resolve to current root tokens", () => {
   const defined = new Set(tokens.map(([, token]) => token));
   expect(tokens.map(([, token]) => token)).toEqual([...defined]);
   expect(tokens.filter(([, , value]) => /\dpx\b/i.test(value)).map(([, token]) => token)).toEqual([]);
-  const css = stylesheetContents.join("\n");
+  const css = stylesheets.join("\n");
   expect(css).not.toMatch(/--type-2xs\b/);
   const references = Array.from(css.matchAll(/var\(\s*(--type-[\w-]+|--chart-(?:base|px)\b)/g), ([, token]) => token);
   expect(references.filter((token) => !defined.has(token))).toEqual([]);
