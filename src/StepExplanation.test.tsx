@@ -13,6 +13,7 @@ it("opens with an experiment and keeps the lesson hidden until requested", () =>
   expect(html).toContain('>Explore →</button>');
   expect(html).not.toContain("Skip to the decision");
   expect(html).toContain("0 completed observations");
+  expect(html).toMatch(/<select aria-label="Objective function"[^>]*><option value="multimodal" selected="">Multimodal<\/option>/);
   expect(html).toMatch(/<section hidden=""[^>]*aria-label="Interactive TPE walkthrough"/);
   expect(html).not.toContain("Starting automatically");
   expect(html).not.toContain("Run TPESampler");
@@ -23,6 +24,7 @@ it("server-renders a Density deep link with all seven stage buttons", () => {
   expect(html).not.toContain("Simulated Python terminal");
   expect(html).toMatch(/<section data-stage="5"[^>]*aria-label="Interactive TPE walkthrough"/);
   expect(html).toContain('aria-label="Density: 10 observations"');
+  expect(html).toContain('aria-label="Objective function"');
 
   const rail = html.match(/<ol class="lab-stepper-rail">.*?<\/ol>/)?.[0] ?? "";
   const labels = Array.from(rail.matchAll(/<button[^>]*aria-label="([^"]+)"/g), ([, label]) => label);
@@ -41,6 +43,12 @@ it("keeps the Split grid and observations outside the strum gesture targets", ()
   expect(html).toContain('class="journey-split-target"');
   expect(html).not.toContain("data-strummable");
   expect(html).not.toContain("journey-split-preview-line");
+});
+
+it("renders the Lab preview with a narrow objective example", () => {
+  const html = renderToStaticMarkup(<StepExplanation example={explanation.exampleFor("narrow")} />);
+  expect(html).toContain('aria-label="TPE experiment preview"');
+  expect(html).toContain('<option value="narrow" selected="">Narrow global minimum</option>');
 });
 
 it("offers a button to replay the Lab tutorial", () => {
