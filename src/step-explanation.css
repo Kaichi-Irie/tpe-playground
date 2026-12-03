@@ -594,26 +594,9 @@
   .journey[data-stage="1"] .journey-task { min-block-size: 36px; }
 }
 
-.journey[data-guide-region] { isolation: isolate; }
-.lab-guide-scrim {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  background: rgb(0 0 0 / .55);
-}
-.journey[data-guide-region] .journey-plot,
-.journey[data-guide-region] :is(.journey-navigation, .journey-controls, .journey-task):has(:focus-visible),
-.journey[data-guide-region="task"] .journey-task {
-  position: relative;
-  z-index: 5;
-  background: var(--background);
-}
 .journey-controls [data-guide-target] { scroll-margin-block-end: 8px; }
 .journey[data-guide-region="control"] :is(.journey-range, .journey-weight):has([data-guide-target]) {
-  position: relative;
-  z-index: 5;
   border-radius: 6px;
-  background: var(--background);
   outline: 2px dashed var(--accent);
   outline-offset: 3px;
 }
@@ -643,7 +626,6 @@
   .journey .journey-roll-status { max-inline-size: 96px; }
 }
 @media (forced-colors: active) {
-  .lab-guide-scrim { background: transparent; }
   .journey-guide-ring, .journey-pick-axis[data-guide-target] rect { stroke: Highlight; }
 }
 
@@ -673,6 +655,17 @@
 /* === lab-section: stepper === */
 
 /* === lab-section: coach-dock === */
+
+.journey-coach-dock {
+  flex: none;
+  display: grid;
+  align-items: center;
+  block-size: 62px;
+  padding: 4px 8px;
+}
+@media (max-width: 600px) {
+  .journey-coach-dock { block-size: 86px; }
+}
 
 /* === lab-section: tactile === */
 

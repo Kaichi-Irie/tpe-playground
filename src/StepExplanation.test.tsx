@@ -1,7 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import StepExplanation, { JourneyMath, LabTutorialButton, Range, kernelFormula, kernelFormulaCompact } from "./StepExplanation";
-import { labHints } from "./labHints";
+import LabHintBubble, { labHintElementId } from "./LabHintBubble";
+import * as hints from "./labHints";
 import * as explanation from "./explanation";
 
 it("opens with an experiment and keeps the lesson hidden until requested", () => {
@@ -23,12 +24,44 @@ it("offers a button to replay the Lab tutorial", () => {
   expect(html).not.toContain("Show Lab hints again");
 });
 
+it.each(["top", "bottom"] as const)("keeps the %s guide floating", (placement) => {
+  const html = renderToStaticMarkup(<LabHintBubble message="Try moving the slider." phase="action"
+    placement={placement} onDismiss={() => {}} onSkipAll={() => {}} textId="play-guide-text" />);
+  expect(html).toContain(`class="lab-guide" data-placement="${placement}"`);
+  expect(html).toContain('<p id="play-guide-text">Try moving the slider.</p>');
+  expect(html).toContain('aria-label="Skip this hint"');
+  expect(html).not.toContain("Skip tutorial");
+});
+
+it("renders a docked guide with an optional tutorial skip and an accessible dismiss button", () => {
+  const dock = { message: "The slider sets the split.", phase: "meaning", placement: "dock", onDismiss: () => {} } as const;
+  const html = renderToStaticMarkup(<LabHintBubble {...dock} onSkipAll={() => {}} />);
+  expect(html).toContain('class="lab-guide lab-guide-dock" data-placement="dock"');
+  expect(html).toContain(`<p id="${labHintElementId}" data-phase="meaning">The slider sets the split.</p>`);
+  expect(html).toMatch(/<button[^>]*>Skip tutorial<\/button>/);
+  expect(html).toContain('aria-label="Dismiss hint"');
+  expect(renderToStaticMarkup(<LabHintBubble {...dock} />)).not.toContain("Skip tutorial");
+});
+
+it("renders the active Lab guide between the plot and controls without a scrim", () => {
+  const guide = vi.spyOn(hints, "nextLabGuide").mockReturnValueOnce({ kind: "task", id: "observe" });
+  try {
+    const html = renderToStaticMarkup(<StepExplanation />);
+    expect(html).toMatch(/class="journey-plot".*class="journey-coach-dock"><div class="lab-guide lab-guide-dock".*>Skip tutorial<\/button>.*class="journey-controls"/s);
+    expect(html).not.toContain("lab-guide-scrim");
+  } finally {
+    guide.mockRestore();
+  }
+});
+
 it("links the slider to its name and renders its hint meaning as reference info", () => {
-  const html = renderToStaticMarkup(<Range name="Good fraction" symbol="γ" hint="gamma" infoDisabled={false} value={0.2} min={0.1} max={0.9} step={0.1} onChange={() => {}} />);
+  const html = renderToStaticMarkup(<Range name="Good fraction" symbol="γ" hint="gamma" hinted infoDisabled={false} value={0.2} min={0.1} max={0.9} step={0.1} onChange={() => {}} />);
   expect(html).toMatch(/<label for="([^"]+)">Good fraction <i>γ<\/i><\/label>.*<input[^>]*id="\1"[^>]*type="range"/);
   expect(html).not.toMatch(/<input[^>]*aria-label/);
+  expect(html).toContain(`aria-describedby="${labHintElementId}"`);
   expect(html).toMatch(/<button[^>]*aria-label="About Good fraction"[^>]*>ⓘ<\/button>/);
-  expect(html.match(/role="tooltip"[^>]*>([^<]+)<\/span>/)?.[1]).toBe(labHints.gamma.meaning);
+  expect(html).not.toContain("aria-disabled");
+  expect(html.match(/role="tooltip"[^>]*>([^<]+)<\/span>/)?.[1]).toBe(hints.labHints.gamma.meaning);
 });
 
 it("typesets fractions and scripts as KaTeX with accessible MathML", () => {

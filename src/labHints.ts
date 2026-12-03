@@ -70,8 +70,10 @@ export const taskGuides = {
 export type LabTaskGuideId = keyof typeof taskGuides;
 export const taskGuideIds = Object.keys(taskGuides) as LabTaskGuideId[];
 
-export function guidePlacement(region: "plot" | "control" | "task") {
-  return region === "plot" ? "bottom" : "top";
+const labGuidePlacements = { plot: "dock", control: "dock", task: "dock" } as const;
+
+export function guidePlacement(region: keyof typeof labGuidePlacements) {
+  return labGuidePlacements[region];
 }
 
 export interface GuideContext extends HintContext {

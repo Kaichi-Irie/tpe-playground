@@ -78,9 +78,9 @@ describe("lab hints", () => {
 });
 
 describe("Lab guide priority and milestones", () => {
-  it.each([["plot", "bottom"], ["control", "top"], ["task", "top"]] as const)(
-    "places the bubble opposite the %s region",
-    (region, placement) => expect(guidePlacement(region)).toBe(placement),
+  it.each(["plot", "control", "task"] as const)(
+    "docks the guide for the %s region",
+    (region) => expect(guidePlacement(region)).toBe("dock"),
   );
 
   const initial: GuideContext = {
