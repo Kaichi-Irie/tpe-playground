@@ -1,0 +1,214 @@
+.lab-top-strip {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 4px 10px 2px;
+}
+
+.lab-top-strip .lab-progress-hud {
+  padding: 0;
+  min-height: 32px;
+}
+
+.lab-progress-hud {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 36px;
+  padding: 3px 10px;
+  font-size: var(--type-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-progress-round,
+.lab-missions-trigger,
+.lab-mission-toast,
+.lab-new-best-badge {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.lab-progress-round {
+  background: var(--surface-muted);
+  color: var(--muted);
+}
+
+.lab-progress-best {
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.lab-progress-meter {
+  inline-size: clamp(20px, 6vw, 72px);
+  block-size: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-muted);
+}
+
+.lab-progress-meter > span {
+  display: block;
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.lab-missions-trigger {
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.lab-missions-trigger:hover {
+  border-color: var(--accent);
+}
+
+.lab-missions-trigger:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.lab-mission-status {
+  margin-inline-start: auto;
+}
+
+.lab-mission-toast,
+.lab-new-best-badge {
+  color: color-mix(in srgb, var(--cmaes) 65%, var(--text));
+  background: color-mix(in srgb, var(--cmaes) 8%, var(--surface));
+  border-color: color-mix(in srgb, var(--cmaes) 35%, var(--border));
+}
+
+.lab-missions-panel {
+  inset: calc(var(--app-header-height, 56px) + 36px) 10px auto auto;
+  box-sizing: border-box;
+  max-inline-size: calc(100vw - 20px);
+  max-block-size: min(65dvh, 360px);
+  margin: 0;
+  padding: 10px 14px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 24px var(--shadow);
+  font-size: var(--type-sm);
+}
+
+@supports (position-area: block-end span-inline-start) {
+  .lab-missions-panel {
+    inset: auto;
+    position-area: block-end span-inline-start;
+    justify-self: end;
+    margin-block-start: 4px;
+    position-try-fallbacks: flip-block;
+  }
+}
+
+.lab-missions-panel ul {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.lab-missions-panel li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.lab-missions-panel p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+
+.lab-mission-mark {
+  flex: 0 0 1em;
+  color: var(--muted);
+}
+
+.lab-mission-mark[aria-label="Completed"] {
+  color: var(--good);
+}
+
+.lab-new-best {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--type-xs);
+}
+
+.lab-new-best-badge {
+  letter-spacing: .03em;
+  font-variant-numeric: tabular-nums;
+  animation: lab-new-best-badge-pulse 650ms ease-out;
+}
+
+.lab-new-best-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.lab-new-best-note img {
+  width: 26px;
+  height: auto;
+}
+
+.lab-new-best-ring {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+  opacity: .7;
+  animation: lab-new-best-ring-pulse 750ms ease-out;
+}
+
+@keyframes lab-new-best-badge-pulse {
+  40% { box-shadow: 0 0 0 4px color-mix(in srgb, var(--cmaes) 14%, transparent); }
+}
+
+@keyframes lab-new-best-ring-pulse {
+  from { r: 11px; opacity: 1; }
+  70% { r: 23px; opacity: .4; }
+}
+
+@media (max-width: 480px) {
+  .lab-missions-trigger {
+    margin-inline-start: auto;
+  }
+
+  .lab-mission-status {
+    position: absolute;
+    inset-block-start: calc(100% + 2px);
+    inset-inline-end: 8px;
+    z-index: 5;
+    margin-inline-start: 0;
+    pointer-events: none;
+  }
+
+  .lab-mission-toast {
+    box-shadow: 0 4px 12px var(--shadow);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-new-best-badge,
+  .lab-new-best-ring { animation: none; }
+}
