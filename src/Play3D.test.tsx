@@ -34,7 +34,9 @@ it("starts a sequential Play 3D search with no observations and a preview of its
   expect(html).not.toContain('id="lab-guide-text"');
   expect(html).not.toContain("Resample");
   expect(html).toContain("Performance");
-  expect(html).toContain("Objective height scale");
+  expect(html).toContain('aria-label="Objective height scale"');
+  expect(html).toContain('aria-label="Reset view" title="Reset view"');
+  expect(html).toMatch(/<div class="plot-tools"><div[^>]*aria-label="Play 3D plot layers".*<\/div><details class="scaling-play-3d">/);
   expect(html).toContain("Log1p");
   expect(html).toContain("Estimated optimum ·");
   expect(html).toContain('class="scene-canvas-play-3d"');
@@ -59,6 +61,8 @@ it.each(["3d", "top"] as const)("renders CMA-ES layers, settings and markers in 
   expect(html).toContain('aria-pressed="true">CMA-ES</button>');
   expect(html).toContain('aria-pressed="false">TPE</button>');
   expect(html).toContain('data-sampler="cmaes" class="model-controls cmaes-model-controls"');
+  expect(html).toContain('class="tune-toggle" aria-expanded="false"');
+  expect(html).toContain(`class="tune-summary">σ₀ ${cmaEs.optunaCmaEsPreset.sigma0.toFixed(2)} · λ ${cmaEs.optunaCmaEsPreset.populationSize}</span>`);
   expect(html).toMatch(/class="settings-reset" disabled="" aria-label="Reset model defaults"><svg aria-hidden="true"/);
   expect(html).toContain('aria-label="Play 3D Search seed">42</output>');
   expect(html).toContain('aria-describedby="trial-seek-help-play-3d"');
@@ -73,11 +77,15 @@ it.each(["3d", "top"] as const)("renders CMA-ES layers, settings and markers in 
   expect(html).toContain('aria-label="CMA-ES mean · Gen 0 · m = (0.00, 0.00) · σ = 1.67"');
   expect(html).toContain("Next evaluation ·");
   expect(html).toContain('disabled="">Optuna preset</button>');
-  expect(html).toContain("<legend>Initial mean x₀</legend>");
+  expect(html).toMatch(/<legend>Initial mean x₀ .*aria-label="About initial mean".*role="tooltip".*off-center start.*<\/legend>/);
+  for (const label of ["initial step size", "population size"]) {
+    expect(html).toMatch(new RegExp(`aria-label="About ${label}"[^>]*>ⓘ</button><span[^>]*role="tooltip"`));
+  }
+  expect(html).toContain("A larger population can make each update more reliable");
   const live = html.match(/<section[^>]*aria-label="Live CMA-ES settings"[^>]*>(.*?)<\/section>/)?.[1] ?? "";
   expect(live.match(/type="range"/g)).toHaveLength(2);
-  expect(live).toContain("Initial σ₀");
-  expect(live).toContain("Population λ");
+  expect(live).toMatch(/aria-label="About initial σ₀"[^>]*>ⓘ<\/button><span[^>]*role="tooltip"[^>]*>A larger initial σ₀/);
+  expect(live).toMatch(/aria-label="About population λ"[^>]*>ⓘ<\/button><span[^>]*role="tooltip"[^>]*>Number of trials per generation/);
   expect(live).toContain("6 · Auto");
   expect(html).not.toContain("Good KDE");
 });

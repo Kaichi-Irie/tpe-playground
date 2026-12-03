@@ -1,6 +1,6 @@
 import { alphaVoiceLevels, alphaVoicing } from "./alphaSynth";
 import { afterEach, expect, it, vi } from "vitest";
-import { bandwidthFrequency, bandwidthNotes, kernelNote, kernelTones, midiToHz, renderBandwidth, renderKernel, renderSplit } from "./labSoundDesign";
+import { bandwidthFrequency, bandwidthNotes, kernelNote, kernelTones, midiToHz, renderBandwidth, renderKernel, renderLabCue, renderSplit, type LabCue } from "./labSoundDesign";
 import { LabAudio } from "./labAudio";
 
 function setup() {
@@ -26,6 +26,82 @@ function setup() {
   return { audio: new LabAudio(), context, voices };
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+const newCues = [
+  ["predictHit", 0.26, 0.6, 0.7],
+  ["predictMiss", 0.18, 0.2, 0.3],
+  ["newBest", 0.38, 0.7, 0.9],
+  ["splitHover", 0.035, 0.05, 0.1],
+] as const satisfies readonly (readonly [LabCue, number, number, number])[];
+
+it.each(newCues)("renders %s deterministically with silent boundaries and headroom", (cue, duration, minPeak, maxPeak) => {
+  for (const sampleRate of [8000, 44100]) {
+    const samples = renderLabCue(cue, sampleRate);
+    expect(samples).toEqual(renderLabCue(cue, sampleRate));
+    expect(samples).toHaveLength(Math.ceil(duration * sampleRate));
+    expect(Math.abs(samples[0])).toBe(0);
+    expect(Math.abs(samples.at(-1)!)).toBe(0);
+    expect(samples.every((value) => Number.isFinite(value) && Math.abs(value) <= maxPeak)).toBe(true);
+    expect(samples.some((value) => Math.abs(value) >= minPeak)).toBe(true);
+  }
+});
+
+it.each(newCues)("caches %s and suppresses it while muted, hidden, or suspended", async (cue) => {
+  const { audio, context, voices } = setup();
+  audio.play(cue);
+  expect(context.createBufferSource).not.toHaveBeenCalled();
+  await audio.enable();
+  vi.stubGlobal("document", { hidden: true });
+  audio.play(cue);
+  expect(context.createBufferSource).not.toHaveBeenCalled();
+
+  vi.stubGlobal("document", { hidden: false });
+  audio.play(cue);
+  audio.play(cue);
+  expect(context.createBufferSource).toHaveBeenCalledOnce();
+  context.currentTime += 0.1;
+  audio.play(cue);
+  expect(context.createBufferSource).toHaveBeenCalledTimes(2);
+  expect(context.createBuffer).toHaveBeenCalledOnce();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(context.decodeAudioData).not.toHaveBeenCalled();
+
+  audio.suspend();
+  audio.play(cue);
+  expect(context.createBufferSource).toHaveBeenCalledTimes(2);
+  expect(voices.every((voice) => voice.stop.mock.calls.length === 1)).toBe(true);
+  audio.resume();
+  audio.play(cue);
+  expect(context.createBufferSource).toHaveBeenCalledTimes(3);
+  audio.disable();
+  audio.play(cue);
+  expect(context.createBufferSource).toHaveBeenCalledTimes(3);
+  expect(voices[2].stop).toHaveBeenCalledOnce();
+});
+
+it("throttles split hover for 45 ms across directions and caches each pitch", async () => {
+  const { audio, context, voices } = setup();
+  await audio.enable();
+  audio.play("predictHit");
+  audio.play("newBest");
+  audio.play("splitHover", 2);
+  context.currentTime = 1.044;
+  audio.play("splitHover", -1);
+  expect(context.createBufferSource).toHaveBeenCalledTimes(3);
+  context.currentTime = 1.045;
+  audio.play("splitHover", -1);
+  expect(context.createBufferSource).toHaveBeenCalledTimes(4);
+  context.currentTime = 1.1;
+  audio.play("splitHover", 1);
+  context.currentTime = 1.15;
+  audio.play("splitHover");
+  expect(context.createBufferSource).toHaveBeenCalledTimes(6);
+  expect(context.createBuffer).toHaveBeenCalledTimes(5);
+  expect(voices.every((voice) => voice.stop.mock.calls.length === 0)).toBe(true);
+
+  const ticks = ([-1, 0, 1] as const).map((direction) => renderLabCue("splitHover", 8000, direction));
+  expect(new Set(ticks.map((samples) => samples.join(","))).size).toBe(3);
+});
 
 it("stays silent until enabled and suppresses rapid repeats", async () => {
   const { audio, context } = setup();

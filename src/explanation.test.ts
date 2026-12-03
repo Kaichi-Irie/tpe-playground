@@ -1,7 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { acquisitionPlot, completeInitialInputs, buildExplanation, explanationDefaults, explanationGrid, fixedExample, kernelContribution, splitAtThreshold } from "./explanation";
+import { acquisitionPlot, completeInitialInputs, buildExplanation, exampleFor, explanationDefaults, explanationGrid, fixedExample, kernelContribution, splitAtThreshold } from "./explanation";
+import { getObjective } from "./objectives";
 
 describe("interactive explanation", () => {
+  it("evaluates the same ten inputs for each objective preset", () => {
+    const inputs = [-4.4, 3.0, -2.0, 0.8, 4.2, -0.5, 1.8, -3.0, 3.8, 0.3];
+    for (const preset of ["multimodal", "quadratic", "narrow", "boundary"] as const) {
+      const example = exampleFor(preset);
+      expect(example.objectivePreset).toBe(preset);
+      expect(example.trials.map((trial) => trial.x)).toEqual(inputs);
+      for (const trial of example.trials) {
+        expect(Number.isFinite(trial.y)).toBe(true);
+        expect(trial.y).toBeGreaterThanOrEqual(0);
+        expect(trial.y).toBeLessThanOrEqual(8);
+        expect(trial.y).toBe(getObjective(preset).evaluate(trial.x));
+      }
+    }
+    expect(exampleFor("multimodal")).toEqual(fixedExample);
+    expect(fixedExample.label).toBe("10 observations · one decision");
+  });
+
   it("keeps the candidate prefix and cannot lower the winning score when M grows", () => {
     const small = buildExplanation(fixedExample, { ...explanationDefaults, candidates: 3 });
     const large = buildExplanation(fixedExample, { ...explanationDefaults, candidates: 40 });

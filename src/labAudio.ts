@@ -1,9 +1,9 @@
 import { AlphaVoice } from "./alphaSynth";
 import { renderDice } from "./diceSounds";
-import { bandwidthFrequency, kernelNote, renderBandwidth, renderKernel, renderSplit, type LabSound, type SplitDirection } from "./labSoundDesign";
+import { bandwidthFrequency, kernelNote, renderBandwidth, renderKernel, renderLabCue, renderSplit, type LabCue, type LabSound, type SplitDirection } from "./labSoundDesign";
 
 // Values per sound: split = good count, kernel = observation x,
-// bandwidth = h, alpha = prior weight.
+// bandwidth = h, alpha = prior weight, splitHover = signed good-count change.
 export class LabAudio {
   private context: AudioContext | undefined;
   private output: GainNode | undefined;
@@ -71,6 +71,7 @@ export class LabAudio {
   private generation = 0;
   private lastPlayed = -Infinity;
   private lastBandwidthKey: string | undefined;
+  private lastCueTimes: Partial<Record<LabCue, number>> = {};
 
   async enable(): Promise<boolean> {
     const generation = ++this.generation;
@@ -114,6 +115,7 @@ export class LabAudio {
     this.voices.clear();
     this.lastPlayed = -Infinity;
     this.lastBandwidthKey = undefined;
+    this.lastCueTimes = {};
   }
 
   // Release the audio thread while the Lab is hidden; keep the user's sound choice.
@@ -155,6 +157,15 @@ export class LabAudio {
       return;
     }
     const now = context.currentTime;
+    if (sound === "predictHit" || sound === "predictMiss" || sound === "newBest" || sound === "splitHover") {
+      const repeatDelay = sound === "splitHover" ? 0.045 : 0.075;
+      if (now < (this.lastCueTimes[sound] ?? -Infinity) + repeatDelay) return;
+      const direction = value === undefined || !Number.isFinite(value) ? 0 : Math.sign(value) as SplitDirection;
+      const key = sound === "splitHover" ? `splitHover:${direction}` : sound;
+      this.lastCueTimes[sound] = now;
+      this.playBuffer(key, () => renderLabCue(sound, context.sampleRate, direction), 1);
+      return;
+    }
     if (now - this.lastPlayed < (sound === "bandwidth" ? 0.12 : 0.075)) return;
     let key: string;
     let render: () => Float32Array;

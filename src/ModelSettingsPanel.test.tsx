@@ -43,6 +43,23 @@ it("renders playback status between Settings and the live controls when provided
   expect(renderPanel()).not.toContain('class="model-status"');
 });
 
+it("shows live TPE values and moves the guide target to the closed Tune button", () => {
+  const settings = { ...twoParamDefaultModelSettings, gamma: 0.25, bandwidth: 0.65 };
+  const guided = { guideTuneTarget: true, guideTuneDescribedBy: "gamma-guide" };
+  const closed = renderPanel(undefined, guided, settings);
+  const drawerId = closed.match(/class="tune-toggle" aria-expanded="false" aria-controls="([^"]+)"/)?.[1];
+  expect(drawerId).toBeTruthy();
+  expect(closed).toContain('data-guide-target="true" aria-describedby="gamma-guide"');
+  expect(closed).toContain('class="tune-summary">γ 25% · h 0.65</span>');
+  expect(closed).toContain(`id="${drawerId}" class="tune-drawer">`);
+
+  const open = renderPanel(undefined, { ...guided, tuneOpen: true }, { ...settings, bandwidthRule: "scott" });
+  expect(open).toContain('class="tune-toggle" aria-expanded="true"');
+  expect(open).toContain('class="tune-drawer" data-open="true"');
+  expect(open).toContain('class="tune-summary">γ 25% · Scott</span>');
+  expect(open).not.toContain('aria-describedby="gamma-guide"');
+});
+
 it("keeps dialog actions in the footer and the seed in Experiment", () => {
   const html = renderPanel();
 
@@ -60,10 +77,12 @@ it("keeps dialog actions in the footer and the seed in Experiment", () => {
 
   const model = html.match(/<legend>Model<\/legend>([\s\S]*?)<\/fieldset>/)?.[1];
   expect(model).toContain('aria-label="About bandwidth rule"');
+  expect(model).toContain("<strong>Scott</strong> scales with the group’s spread.");
+  expect(model).toContain("gives full weight to the newest 25");
+  expect(footer).toContain("Optuna 5.1’s TPESampler");
 
   const bandwidth = html.match(/aria-label="About bandwidth"[^>]*>ⓘ<\/button><span[^>]*role="tooltip"[^>]*>([\s\S]*?)<\/span><\/span>/)?.[1];
-  expect(bandwidth).toContain("Width of each Gaussian kernel.");
-  expect(bandwidth).not.toContain("magic clipping");
+  expect(bandwidth).toContain("Dragging switches to the Constant rule.");
 
   const search = html.match(/<legend>Search<\/legend>([\s\S]*?)<\/fieldset>/)?.[1];
   expect(search).toContain("Startup trials");
@@ -95,13 +114,15 @@ it("marks only the guided slider as the coachmark target", () => {
 it("explains candidate sampling and Good for constrained univariate searches", () => {
   const html = renderPanel(undefined, {
     experiment: { page: "play-3d", preset: "quadratic", mode: "univariate", constraint: "disk", settings: twoParamDefaultModelSettings },
+    disableEi: true,
   });
-  expect(html).toContain("Draws this many candidates per coordinate from ℓ and picks the highest ℓ/g for each.");
-  expect(html).toContain("The prior can be the only Good kernel.");
-  expect(html).toContain("Sets the target size of Good. Feasible trials rank first by objective. Infeasible filling uses the least-violating trials to fill empty slots.");
+  expect(html).toContain("For each coordinate, draw this many candidates from ℓ(x)");
+  expect(html).toContain("When Good is empty, the prior acts as its only kernel.");
+  expect(html).toContain("Infeasible filling adding the least-violating trials to open slots when enabled");
+  expect(html).toContain("EI weights need an objective threshold");
   const unconstrained = renderPanel();
-  expect(unconstrained).toContain("Draws this many candidates from ℓ per trial and picks the highest ℓ/g.");
-  expect(unconstrained).toContain("rounded up, and leaves at least one trial in Bad.");
+  expect(unconstrained).toContain("For each trial, draw this many candidates from ℓ(x)");
+  expect(unconstrained).toContain("rounding up and keeping at least one trial in Bad.");
 });
 
 it("disables the Optuna preset when it matches and shows each coordinate's observation width range", () => {

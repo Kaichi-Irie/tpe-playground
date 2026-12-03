@@ -21,13 +21,17 @@ export const explanationDefaults: ExplanationSettings = {
   gamma: 0.3, bandwidth: 0.55, priorWeight: 4, weights: "uniform", candidates: 8, seed: 50,
 };
 export const explanationCandidateLimit = 40;
-export const fixedExample: ExplanationExample = {
-  label: "10 observations · one decision",
-  objectivePreset: "multimodal",
-  trials: [-4.4, 3.0, -2.0, 0.8, 4.2, -0.5, 1.8, -3.0, 3.8, 0.3].map((x, i) => ({
-    id: i + 1, x, y: getObjective("multimodal").evaluate(x),
-  })),
-};
+export function exampleFor(preset: ObjectivePreset): ExplanationExample {
+  const objective = getObjective(preset);
+  return {
+    label: preset === "multimodal" ? "10 observations · one decision" : `10 observations · ${objective.label}`,
+    objectivePreset: preset,
+    trials: [-4.4, 3.0, -2.0, 0.8, 4.2, -0.5, 1.8, -3.0, 3.8, 0.3].map((x, i) => ({
+      id: i + 1, x, y: objective.evaluate(x),
+    })),
+  };
+}
+export const fixedExample = exampleFor("multimodal");
 export const explanationGrid = Array.from({ length: 301 }, (_, i) => -5 + i / 30);
 
 export function kernelContribution(kernel: Kernel, x: number): number {

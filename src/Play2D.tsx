@@ -23,6 +23,7 @@ import { GpSettingsPanel } from "./GpSettingsPanel";
 import type { GpSettings } from "./gpSettings";
 import { buildOneParamGpView, emptyOneParamGpPlayback, keepOneParamGpObservations, moveOneParamGpPlayback, proposeOneParamGp } from "./oneParamGp";
 import { getCompareSampler, samplersForPage, type CompareSamplerId } from "./samplers";
+import { usePlayOverlays } from "./usePlayOverlays";
 import { CompareLegend, ComparePicker } from "./ComparePicker";
 import { seekPlayback } from "./seekPlayback";
 
@@ -48,7 +49,7 @@ const layers = [
   { key: "good", label: "Good KDE ℓ(x)", short: "Good" },
   { key: "bad", label: "Bad KDE g(x)", short: "Bad" },
   { key: "observations", label: "Observations", short: "Points" },
-  { key: "acquisition", label: "Acquisition", short: "Acquisition" },
+  { key: "acquisition", label: "Acquisition", short: "Acq" },
 ] as const satisfies readonly PlotLayerItem[];
 
 const gpLayers = [
@@ -117,6 +118,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
   const [selected, setSelected] = useState<Trial | null>(null);
   const [hoverX, setHoverX] = useState<number | null>(null);
   const [seekTarget, setSeekTarget] = useState<number | null>(null);
+  const overlays = usePlayOverlays();
   const [seekError, setSeekError] = useState(false);
   const seekController = useRef<AbortController | null>(null);
   const [lastNavigation, setLastNavigation] = useState(navigation);
@@ -242,7 +244,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
 
   const [visible, setVisible] = useState({ objective: true, good: true, bad: true, observations: true, acquisition: false });
   const [gpVisible, setGpVisible] = useState({ objective: true, mean: true, band: true, observations: true, acquisition: true });
-  const guide = usePlayGuide<HTMLDivElement>({ page: "play-2d", step, startupTrials, acquisitionVisible: visible.acquisition, seeking: seekTarget !== null }, active && !isGp);
+  const guide = usePlayGuide<HTMLDivElement>({ page: "play-2d", step, startupTrials, acquisitionVisible: visible.acquisition, seeking: seekTarget !== null }, active && !isGp && !overlays.suppressGuide);
   const guideAcquisition = guide.active === "acquisition";
   const tpeTrials = useMemo(() => isGp ? noTrials : playback.trials.slice(0, playback.step), [isGp, playback]);
   const compareRuns = useMemo(() => compare.map((id) => ({
@@ -355,7 +357,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
       if (seekTarget !== null && event.key === "Escape" && !event.defaultPrevented && !(event.target as Element).closest("dialog")) {
         event.preventDefault();
         cancelSeek();
-      } else guide.onKeyDown(event);
+      } else if (!overlays.suppressGuide) guide.onKeyDown(event);
     }}>
       <section className="canvas-plot" aria-labelledby="plot-heading">
         <div className="canvas-controls">
@@ -365,7 +367,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
             <div className="sampler-toggle" role="group" aria-label="Play 2D sampler">
               {samplersForPage("play-2d").map(({ id, label }) => <button key={id} type="button" aria-pressed={sampler === id} onClick={() => changeSampler(id)}>{label}</button>)}
             </div>
-            <ComparePicker page="play-2d" focus={sampler} selected={compare} onChange={changeCompare} />
+            <ComparePicker {...overlays.compare} page="play-2d" focus={sampler} selected={compare} onChange={changeCompare} />
           </div>
         </div>
 
@@ -384,6 +386,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
         <span className="line-key"><span><i className="split-key" /> Horizontal gray dashes: good/bad split</span><span><i className="next-key" /> Vertical gray dashes: next evaluation</span>{showCandidateTicks && <span>Gray ticks: sampled candidates</span>}</span>
         <span className="plot-guide-description">{compactChart ? "Objective: left axis. Good and bad KDEs share one scale. Acquisition uses its own scale, higher is better. Density and acquisition tick labels are omitted to leave more space for the plot." : <>Objective: left axis · KDEs: right axis · acquisition <HelpMath inline tex={String.raw`\log\bigl(\ell(x)/g(x)\bigr)`} />: far-right axis, higher is better.</>} KDEs appear after 2 observations. {step < startupTrials ? "Acquisition is a preview during initial random exploration." : `The selected point is best among ${candidates} sampled candidate${candidates === 1 ? "" : "s"}, not necessarily the curve’s global maximum.`}</span></>}</Help></div>
         </div>
+        <div className="plot-stage">
         <div className="chart-scroll"><svg ref={chartRef} viewBox={`0 0 ${W} ${H}`} aria-labelledby="chart-title chart-description" role="img" onPointerMove={isGp ? inspectGp : undefined} onPointerLeave={isGp ? () => setHoverX(null) : undefined}>
           <title id="chart-title">Objective function, {step} observations, {isGp ? "GP posterior" : "good and bad KDEs"}, and acquisition</title><desc id="chart-description">Search parameter x from -5 to 5. {isGp ? "The mean, uncertainty bands and possible objective curves share the objective axis. The acquisition curve uses its own scale. Vertical dashes mark the next evaluation. Select an observation to inspect it." : <>{compactChart ? "Left axis: objective value. Density and acquisition tick labels are omitted in this compact view. Good and bad densities share one scale; the log density ratio uses a separate scale, higher is better." : "Left axis: objective value. Right axis: probability density. Far-right axis: log density ratio, higher is better."} Horizontal gray dashes mark the split; vertical gray dashes mark the next evaluation. Select an observation to inspect it.</>}</desc>
           <defs><clipPath id="plot-clip"><rect x={box.left} y={box.top} width={box.right - box.left} height={box.bottom - box.top} /></clipPath></defs>
@@ -452,6 +455,8 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
           </g>
           <text x={(box.left + box.right) / 2} y={H - 6 * typeScale} textAnchor="middle" className="axis-title">Search parameter · x</text>
         </svg></div>
+        {!overlays.suppressGuide && guide.active && <LabHintBubble textId={guide.textId} message={playGuides[guide.active].action} phase="action" placement="bottom" onDismiss={guide.dismiss} />}
+        </div>
 
         <div className="plot-inspection" data-selected={selected !== null || hoverPrediction != null} aria-live={hoverPrediction ? "off" : "polite"}>
           {hoverX !== null && hoverPrediction
@@ -460,9 +465,8 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
         </div>
         {seekTarget !== null && <div className="gp-seek-status" role="status">Moving to trial {seekTarget} <button type="button" onClick={cancelSeek}>Cancel</button></div>}
         {seekError && <div className="gp-seek-status" role="status">Could not finish moving to the requested trial.</div>}
-        {guide.active && <LabHintBubble textId={guide.textId} message={playGuides[guide.active].action} phase="action" placement="bottom" onDismiss={guide.dismiss} />}
       </section>
-      {isGp ? <GpSettingsPanel key={active ? visit : "hidden"}
+      {isGp ? <GpSettingsPanel {...overlays.tune} key={active ? visit : "hidden"}
         experiment={{ page: "play-2d", preset: objectivePreset, sampler: "gp", gpSettings, compare }}
         seed={seed} onNewSeed={newSeed} trialLimit={trialLimit} onChange={editGp}
         resolvedLengthScale={gpModel?.resolvedLengthScale ?? gpSettings.lengthScale}
@@ -471,7 +475,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
           {gpProposal && <p><strong>Next x = {gpProposal.x.toFixed(3)}</strong>{nextPrediction && ` · μ = ${nextPrediction.mean.toFixed(3)} ± ${(2 * nextPrediction.std).toFixed(3)}`}</p>}
         </div>}>
         {objectivePicker}
-      </GpSettingsPanel> : <ModelSettingsPanel key={active ? visit : "hidden"}
+      </GpSettingsPanel> : <ModelSettingsPanel {...overlays.tune} guideTuneTarget={guide.active === "gamma" || guide.active === "bandwidth"} guideTuneDescribedBy={guide.textId} key={active ? visit : "hidden"}
         experiment={{ page: "play-2d", preset: objectivePreset, settings, compare }}
         defaultSettings={defaultSearch.settings} guide={guide.settingsGuide}
         onChange={(next) => {
@@ -498,7 +502,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
         </>}>
         {objectivePicker}
       </ModelSettingsPanel>}
-      <details className="performance-monitor">
+      <details className="performance-monitor" {...overlays.performance}>
         <summary><span className="performance-caption">Best f(x) <strong title={bestValue}>{bestValue}</strong></span><span>Performance{compare.length > 0 && ` · vs ${compare.length}`} <span aria-hidden="true">⌄</span></span></summary>
         <ProgressComparison trials={trials} proposals={isGp ? undefined : proposals} randomOnly={activeStartupTrials >= trialLimit} seed={seed}
           objectivePreset={objectivePreset} randomTrials={randomTrials} comparedTrials={comparedTrials} currentSampler={sampler} currentLabel={isGp ? (gpSettings.startupTrials >= trialLimit ? "Random only" : "GP") : undefined} />

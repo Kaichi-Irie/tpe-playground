@@ -1,27 +1,35 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { compareOptionsForPage, getCompareSampler, type CompareSamplerId, type SamplerId, type SamplerPage } from "./samplers";
 
-export function ComparePicker({ page, focus, selected, constrained = false, onChange }: {
+export function ComparePicker({ page, focus, selected, constrained = false, onChange, open: controlledOpen, onOpenChange }: {
   page: SamplerPage;
   focus: SamplerId;
   selected: readonly CompareSamplerId[];
   constrained?: boolean;
   onChange: (next: CompareSamplerId[]) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = controlledOpen ?? localOpen;
   const wrapper = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const id = useId();
 
   useEffect(() => {
     if (!open) return;
+    function dismiss() {
+      if (controlledOpen === undefined) setLocalOpen(false);
+      onOpenChange?.(false);
+    }
     const dismissOutside = (event: PointerEvent) => {
-      if (event.target instanceof Node && !wrapper.current?.contains(event.target)) setOpen(false);
+      if (event.target instanceof Node && !wrapper.current?.contains(event.target)) dismiss();
     };
     const dismissWithEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+      if (event.key !== "Escape" || event.defaultPrevented || wrapper.current?.closest("[hidden]") ||
+          document.querySelector("dialog[open]")) return;
       event.preventDefault();
-      setOpen(false);
+      dismiss();
       trigger.current?.focus();
     };
     document.addEventListener("pointerdown", dismissOutside);
@@ -30,11 +38,14 @@ export function ComparePicker({ page, focus, selected, constrained = false, onCh
       document.removeEventListener("pointerdown", dismissOutside);
       document.removeEventListener("keydown", dismissWithEscape, true);
     };
-  }, [open]);
+  }, [open, controlledOpen, onOpenChange]);
 
   return <div className="compare-picker" ref={wrapper}>
     <button ref={trigger} type="button" aria-expanded={open} aria-haspopup="true" aria-controls={open ? id : undefined}
-      onClick={() => setOpen(!open)}>{selected.length > 0 ? `Compare (${selected.length})` : "+ Compare"}</button>
+      onClick={() => {
+        if (controlledOpen === undefined) setLocalOpen(!open);
+        onOpenChange?.(!open);
+      }}>{selected.length > 0 ? `Compare (${selected.length})` : "+ Compare"}</button>
     {open && <div className="compare-popover" id={id} role="group" aria-label="Compare samplers">
       {compareOptionsForPage(page, focus).map((option) => {
         const checked = selected.includes(option.id);

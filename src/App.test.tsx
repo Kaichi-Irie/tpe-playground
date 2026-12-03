@@ -1,15 +1,52 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import App from "./App";
+import { TopBar } from "./TopBar";
 import { defaults, trialLimit } from "./oneParamTpe";
 import { gpDefaults } from "./gpSettings";
 import * as gp from "./oneParamGp";
 import * as playback from "./playback";
 import * as plotSize from "./usePlotSize";
+import * as playOverlays from "./usePlayOverlays";
+
+it.each(["play-2d", "play-3d", "lab"] as const)("includes the source link in the %s page picker", (page) => {
+  const html = renderToStaticMarkup(<TopBar page={page} dark={false} onPlay2D={() => {}} onThemeChange={() => {}} actionSlot={null} />);
+  expect(html).toMatch(/id="page-picker-menu"[^>]*><nav[^>]*>.*<\/nav><a class="source-link" href="https:\/\/github\.com\/Kaichi-Irie\/tpe-playground"/);
+});
+
+it("suppresses the Play 2D coachmark while an overlay is open", () => {
+  const useOverlays = playOverlays.usePlayOverlays;
+  const spy = vi.spyOn(playOverlays, "usePlayOverlays").mockImplementation(() => ({
+    ...useOverlays(), suppressGuide: true,
+  }));
+  try {
+    const html = renderToStaticMarkup(<App />);
+    expect(html).not.toContain("play-guide-text-play-2d");
+    expect(html).not.toContain("data-guide-target");
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it("keeps a single Play overlay open even when native details reports its close late", () => {
+  const { nextPlayOverlay } = playOverlays;
+  let active = nextPlayOverlay(null, "tune", true);
+  expect(active).toBe("tune");
+  active = nextPlayOverlay(active, "performance", true);
+  expect(active).toBe("performance");
+  active = nextPlayOverlay(active, "tune", true);
+  expect(active).toBe("tune");
+  active = nextPlayOverlay(active, "performance", false);
+  expect(active).toBe("tune");
+  active = nextPlayOverlay(active, "compare", true);
+  expect(active).toBe("compare");
+  expect(nextPlayOverlay(active, "compare", false)).toBeNull();
+  expect(nextPlayOverlay("performance", "compare", true)).toBe("compare");
+});
 
 it("renders the density explorer with playback controls and an empty initial history", () => {
   const html = renderToStaticMarkup(<App />);
-  expect(html).toContain("What is TPE?");
+  expect(html).toContain("About TPE Playground");
   expect(html).toContain('href="#lab"');
   expect(html).toContain(`href="${import.meta.env.BASE_URL}" aria-current="page">Play 2D`);
   expect(html).toContain(`href="${import.meta.env.BASE_URL}" aria-label="TPE Playground"`);
@@ -46,11 +83,9 @@ it("renders the density explorer with playback controls and an empty initial his
   expect(html).toContain('id="bandwidth-rule"');
   expect(html).toContain("Scott");
   expect(html).not.toContain("Silverman");
-  expect(html).toContain("Dragging sets a constant width.");
+  expect(html).toContain("Dragging switches to the Constant rule.");
   expect(html).toContain("Gaussian prior");
   expect(html).toContain("About Gaussian prior");
-  expect(html).toContain("Algorithms for Hyper-Parameter Optimization");
-  expect(html).toContain("https://arxiv.org/abs/2304.11127");
   expect(html).toContain("↻ New seed");
   expect(html).toContain("<h3>Random start · 1 / 10</h3>");
   expect(html).toMatch(/role="tooltip"[^>]*>Initial random exploration · 1 \/ 10\. Uniform random draw/);
@@ -82,23 +117,36 @@ it("renders a synchronized comparison with no results before evaluation", () => 
   expect(html).toContain("How to read this plot");
 });
 
-it("renders About as a named article with parallel section headings", () => {
+it("renders the About guide with four headings, algorithm rows, and reading links", () => {
   const html = renderToStaticMarkup(<App initialRoute={{ page: "about", share: null }} />);
   const article = html.match(/<article\b[^>]*class="about-page"[^>]*>[\s\S]*?<\/article>/)?.[0] ?? "";
 
-  expect(article).toMatch(/^<article\b[^>]* aria-label="About"/);
+  expect(article).toMatch(/^<article\b[^>]* aria-label="About"><figure class="tpe-mascot">/);
   expect(article).toContain('<a href="#lab">Lab</a>');
   expect(article).toContain(`<a href="${import.meta.env.BASE_URL}">Play 2D</a>`);
   expect(article).toContain('<a href="#play-3d">Play 3D</a>');
   expect(article).toContain("<strong>joint</strong>");
+  expect(article).toContain("<strong>Settings → Share link</strong>");
+  expect(article).toContain('aria-labelledby="algorithms-heading"');
+  expect(Array.from(article.matchAll(/<th scope="row">([^<]+)/g), ([, method]) => method)).toEqual([
+    "TPE", "GP (Gaussian process)", "CMA-ES", "Random search",
+  ]);
+  expect(article).toContain('<a href="https://github.com/Kaichi-Irie/tpe-playground">View the playground’s source code on GitHub</a>');
+  const references = article.match(/id="references-heading">References<\/h2><ol>(.*?)<\/ol>/)?.[1] ?? "";
+  expect(Array.from(references.matchAll(/<a href="([^"]+)"/g), ([, href]) => href)).toEqual([
+    "https://proceedings.neurips.cc/paper/2011/hash/86e8f7ab32cfd12577bc2619bc635690-Abstract.html",
+    "https://arxiv.org/abs/1907.10902",
+    "https://arxiv.org/abs/2304.11127",
+    "https://ijcai.org/proceedings/2023/486",
+    "https://arxiv.org/abs/2606.09889",
+    "https://gaussianprocess.org/gpml/",
+    "https://arxiv.org/abs/1604.00772",
+  ]);
   expect(article).not.toMatch(/<h3\b/);
   expect(Array.from(article.matchAll(/<h2\b[^>]*>(.*?)<\/h2>/g), ([, heading]) => heading)).toEqual([
-    "What is TPE?",
-    "TPE in Optuna",
-    "Inside TPE",
+    "About TPE Playground",
+    "Algorithms",
     "Explore the playground",
-    "Constrained TPE",
-    "TPE and other optimizers",
     "References",
   ]);
 });

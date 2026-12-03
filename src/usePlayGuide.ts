@@ -18,7 +18,8 @@ export function usePlayGuide<T extends HTMLElement = HTMLElement>({ page, step, 
   function dismiss(keyboard: boolean) {
     if (!active) return;
     if (keyboard) {
-      workspaceRef.current?.querySelector<HTMLElement | SVGElement>("[data-guide-target]")?.focus({ preventScroll: true });
+      const targets = workspaceRef.current?.querySelectorAll<HTMLElement | SVGElement>("[data-guide-target]");
+      if (targets) Array.from(targets).find((target) => target.getClientRects().length > 0)?.focus({ preventScroll: true });
     }
     retire(active);
   }

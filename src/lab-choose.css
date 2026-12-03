@@ -1,0 +1,96 @@
+.lab-choose {
+  -webkit-user-select: none;
+  user-select: none;
+  color: var(--muted);
+  font-size: var(--type-sm);
+  line-height: 1.25;
+}
+
+.lab-choose-prompt,
+.lab-choose-result,
+.lab-choose-summary,
+.lab-choose-readout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 6px;
+}
+.lab-choose-prompt { text-align: center; }
+
+.lab-choose-reveal,
+.lab-choose-badge,
+.lab-choose-readout,
+.lab-choose-delta {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 7px;
+  background: var(--surface);
+}
+.lab-choose-reveal {
+  min-height: 32px;
+  color: var(--text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lab-choose-reveal:hover { border-color: var(--acquisition); }
+.lab-choose-summary, .lab-choose-readout { flex-wrap: wrap; }
+.lab-choose-comparison { display: grid; gap: 4px; }
+.lab-choose-explanation { display: block; margin-block-end: 4px; }
+.lab-choose-overlay {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 10px;
+  max-inline-size: calc(100% - 20px);
+  z-index: 2;
+  pointer-events: none;
+}
+.lab-choose-badge,
+.lab-choose-readout strong { color: var(--text); }
+.lab-choose-readout,
+.lab-choose-delta,
+.lab-choose-summary { font-variant-numeric: tabular-nums; }
+.lab-choose sub { line-height: 0; }
+.lab-choose-badge[data-hit="true"], .lab-choose-good { color: var(--good); }
+.lab-choose-bad { color: var(--bad); }
+.lab-choose-ratio { color: var(--acquisition); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .lab-choose-delta,
+  [data-choose-revealed] [data-ratio-curve],
+  [data-choose-revealed] .journey-next-input,
+  [data-choose-revealed] .journey-winner-halo {
+    animation: lab-choose-fade-in 360ms ease-out;
+  }
+
+  [data-choose-revealed] [data-candidate] {
+    animation: lab-choose-rise 360ms ease-out;
+  }
+}
+
+@keyframes lab-choose-fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes lab-choose-rise {
+  from { translate: 0 var(--lab-choose-rise); }
+}
+
+.lab-choose-delta {
+  position: absolute;
+  inset-block-end: 8px;
+  inset-inline-end: 10px;
+  max-inline-size: calc(100% - 20px);
+  z-index: 1;
+  color: var(--muted);
+  font-size: var(--type-sm);
+  pointer-events: none;
+}
+
+@media (max-height: 500px) {
+  .lab-choose-overlay { inset-block-start: 46px; }
+}
+
+@media (max-height: 500px), (min-width: 801px) and (max-height: 760px) {
+  .journey:has(.journey-coach-dock:not(:empty)) .lab-choose-overlay { inset-block-start: 52px; }
+}
