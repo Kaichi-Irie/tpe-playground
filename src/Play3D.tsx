@@ -328,7 +328,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
   const [cmaEsVisible, setCmaEsVisible] = useState({ objective: true, ellipse: true, generation: true, meanPath: true, observations: true });
   const objectiveVisible = isGp ? gpVisible.objective : isCmaEs ? cmaEsVisible.objective : visible.objective;
   const observationsVisible = isGp ? gpVisible.observations : isCmaEs ? cmaEsVisible.observations : visible.observations;
-  const guide = usePlayGuide({ page: "play-3d", step: playback.trials.length, startupTrials: settings.startupTrials, acquisitionVisible: visible.acquisition, seeking: seekTarget !== null }, !constraintHint && !isCmaEs && !isGp);
+  const guide = usePlayGuide({ page: "play-3d", step: playback.trials.length, startupTrials: settings.startupTrials, acquisitionVisible: visible.acquisition, seeking: seekTarget !== null }, !constraintHint && !isCmaEs && !isGp && !overlays.suppressGuide);
   useEffect(() => {
     if (!constraintHint || overlays.suppressGuide) return;
     function onEscape(event: KeyboardEvent) {

@@ -20,7 +20,9 @@ it("suppresses the Play 2D coachmark while an overlay is open", () => {
     ...useOverlays(), suppressGuide: true,
   }));
   try {
-    expect(renderToStaticMarkup(<App />)).not.toContain('id="play-guide-text-play-2d"');
+    const html = renderToStaticMarkup(<App />);
+    expect(html).not.toContain("play-guide-text-play-2d");
+    expect(html).not.toContain("data-guide-target");
   } finally {
     spy.mockRestore();
   }

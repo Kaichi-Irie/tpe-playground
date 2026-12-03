@@ -42,6 +42,7 @@ export function SamplerSettingsShell({
   const tuneDrawerId = useId();
   const tuneTrigger = useRef<HTMLButtonElement>(null);
   const tuneClose = useRef<HTMLButtonElement>(null);
+  const wasTuneOpen = useRef(isTuneOpen);
 
   const setTuneOpen = useCallback((open: boolean) => {
     if (tuneOpen === undefined) setLocalTuneOpen(open);
@@ -56,8 +57,10 @@ export function SamplerSettingsShell({
     }
     function dismissWithEscape(event: KeyboardEvent) {
       const trigger = tuneTrigger.current;
+      const target = event.target instanceof Element ? event.target : null;
       if (event.key !== "Escape" || event.defaultPrevented || desktop.matches || !trigger ||
-          trigger.closest("[hidden]") || document.querySelector("dialog[open]")) return;
+          trigger.closest("[hidden]") || document.querySelector("dialog[open]") ||
+          target?.closest(".help")?.querySelector('.help-trigger[aria-expanded="true"]')) return;
       event.preventDefault();
       setTuneOpen(false);
       trigger.focus();
@@ -71,7 +74,8 @@ export function SamplerSettingsShell({
   }, [isTuneOpen, setTuneOpen]);
 
   useEffect(() => {
-    if (isTuneOpen) tuneClose.current?.focus({ preventScroll: true });
+    if (isTuneOpen && !wasTuneOpen.current) tuneClose.current?.focus({ preventScroll: true });
+    wasTuneOpen.current = isTuneOpen;
   }, [isTuneOpen]);
 
   return (

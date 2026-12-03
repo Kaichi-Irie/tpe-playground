@@ -244,7 +244,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
 
   const [visible, setVisible] = useState({ objective: true, good: true, bad: true, observations: true, acquisition: false });
   const [gpVisible, setGpVisible] = useState({ objective: true, mean: true, band: true, observations: true, acquisition: true });
-  const guide = usePlayGuide<HTMLDivElement>({ page: "play-2d", step, startupTrials, acquisitionVisible: visible.acquisition, seeking: seekTarget !== null }, active && !isGp);
+  const guide = usePlayGuide<HTMLDivElement>({ page: "play-2d", step, startupTrials, acquisitionVisible: visible.acquisition, seeking: seekTarget !== null }, active && !isGp && !overlays.suppressGuide);
   const guideAcquisition = guide.active === "acquisition";
   const tpeTrials = useMemo(() => isGp ? noTrials : playback.trials.slice(0, playback.step), [isGp, playback]);
   const compareRuns = useMemo(() => compare.map((id) => ({
