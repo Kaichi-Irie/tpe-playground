@@ -5,18 +5,24 @@ export const densityPriorLabelOffset = 36;
 
 export function labBottomInset(position: number, typeScale: number) {
   const priorInset = densityPriorLabelOffset + 12;
+  const sampleInset = 34;
+  const nextInputInset = 54;
   const clamped = Math.min(8, Math.max(0, position));
   const base = clamped <= 4 ? 28
     : clamped <= 5 ? 28 + (priorInset - 28) * (clamped - 4)
-    : clamped <= 6 ? priorInset + (70 - priorInset) * (clamped - 5)
-    : 70;
+    : clamped <= 6 ? priorInset + (sampleInset - priorInset) * (clamped - 5)
+    : clamped <= 7 ? sampleInset + (nextInputInset - sampleInset) * (clamped - 6)
+    : nextInputInset;
   return base * Math.max(1, typeScale);
 }
 
 // Each scoring lane owns its title, curve, axis, and tick labels. Wide screens
 // use pixel-sized coordinates; narrow screens scale the minimum logical width.
-export function labLayout(measuredWidth: number, measuredHeight: number, bottomInset = 70) {
-  const width = Math.max(minWidth, measuredWidth);
+export function labLayout(measuredWidth: number, measuredHeight: number, bottomInset = 70, { fitWidth = false } = {}) {
+  // Short viewports need the same logical height for the lanes. Widen the
+  // viewBox to match their aspect ratio so SVG scaling fills the plot.
+  const widthForAspect = fitWidth && measuredHeight > 0 ? measuredWidth * minHeight / measuredHeight : 0;
+  const width = Math.max(minWidth, measuredWidth, widthForAspect);
   const height = Math.max(minHeight, width * measuredHeight / Math.max(1, measuredWidth));
   const minimumPlotHeight = Math.max(260, Math.min(minHeight, measuredWidth * minHeight / minWidth));
   // Reserve physical pixels for axis labels, or the scoring x_next annotation.

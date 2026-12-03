@@ -1,6 +1,6 @@
 import { alphaGestureHandlers } from "./alphaGesture";
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useEffectEvent, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type ToggleEvent } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { acquisitionPlot, completeInitialInputs, buildExplanation, exampleFor, explanationCandidateLimit, explanationDefaults, explanationGrid, fixedExample, kernelContribution, evaluateExplanation, splitAtThreshold, fractionForCount, type ExplanationExample, type ExplanationSettings } from "./explanation";
@@ -60,6 +60,7 @@ const ratioMath = String.raw`\htmlClass{journey-ratio}{r}`;
 const h = String.raw`\htmlClass{journey-accent}{h}`;
 const compactLabQuery = "(max-width: 800px)";
 const acquisitionFormula = String.raw`${ratioMath}(x)=\frac{${goodMath}(x)}{${badMath}(x)}`;
+const inlineAcquisition = String.raw`${ratioMath}(x)=${goodMath}(x)/${badMath}(x)`;
 const nextFormula = String.raw`x_{\mathrm{next}}=\underset{z_j}{\arg\max}\;${ratioMath}(z_j)`;
 const normalKernel = String.raw`k_i(x;${h})=\mathcal N_{[-5,5]}(x\mid x_i,${h}^2)`;
 const kernelScale = String.raw`\frac{1}{Z_i${h}\sqrt{2\pi}}`;
@@ -77,13 +78,32 @@ function overlaps(a: PlotBounds, b: PlotBounds) {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
 
-export function JourneyMath({ tex }: { tex: string }) {
+export function JourneyMath({ tex, inline = false }: { tex: string; inline?: boolean }) {
   const html = useMemo(() => katex.renderToString(tex, {
-    displayMode: true, throwOnError: true, strict: false,
+    displayMode: !inline, throwOnError: true, strict: false,
     // Only authored class annotations are needed; no links or external resources.
     trust: (context) => context.command === "\\htmlClass",
-  }), [tex]);
+  }), [tex, inline]);
   return <span className="journey-math" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
+function LabStageFormula({ stage, tex, fullTex, onToggle }: { stage: number; tex: string; fullTex?: string; onToggle: (event: ToggleEvent<HTMLElement>) => void }) {
+  const popoverId = useId();
+  if (!tex) return null;
+
+  return <div className="journey-formula">
+    <span className="lab-inline-formula"><JourneyMath tex={tex} inline /></span>
+    <button type="button" className="lab-formula-trigger" data-expanded={Boolean(fullTex)}
+      aria-label="Show full formula" popoverTarget={popoverId}>ƒx</button>
+    <aside className="lab-formula-popover" id={popoverId} popover="auto" aria-label="Stage formula" onToggle={onToggle}>
+      <div className="lab-formula-header">
+        <strong>{labStageNames[stage]} formula</strong>
+        <button type="button" aria-label="Close formula" popoverTarget={popoverId} popoverTargetAction="hide">×</button>
+      </div>
+      <JourneyMath tex={fullTex ?? tex} />
+      {stage === 4 && <p>Zᵢ is the Gaussian mass on [−5, 5].</p>}
+    </aside>
+  </div>;
 }
 
 // Keep the canvas mounted. All geometry follows one reversible playhead.
@@ -140,9 +160,9 @@ export function Range({ name, symbol, value, min, max, step, onChange, audio, hi
 }) {
   const inputId = useId();
   return <div className={`journey-range ${symbol === "γ" ? "journey-gamma-control" : symbol === "h" ? "journey-h-control" : ""}`}>
-    <span><label htmlFor={inputId}>{name} <i>{symbol}</i></label><LabInfo id={hint} disabled={infoDisabled} /></span>
+    <span><label htmlFor={inputId}><span className="lab-range-name">{name}</span> <i>{symbol}</i></label><LabInfo id={hint} disabled={infoDisabled} /></span>
     <input {...(audio ? alphaGestureHandlers(audio) : {})} id={inputId} data-guide-target={hinted || undefined} aria-describedby={hinted ? labHintElementId : undefined} type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
-    <output>{Number(value.toFixed(2))}</output></div>;
+    <output htmlFor={inputId}>{Number(value.toFixed(2))}</output></div>;
 }
 
 export default function StepExplanation({
@@ -239,17 +259,11 @@ export default function StepExplanation({
   const [usedHints, setUsedHints] = useState<ReadonlySet<LabHintId>>(() => new Set());
   const shownHints = useRef(new Set<LabHintId>());
   const [doneTasks, setDoneTasks] = useState<ReadonlySet<LabTaskGuideId>>(() => new Set());
-  const [compactLab, setCompactLab] = useState(() => typeof window !== "undefined" && window.matchMedia(compactLabQuery).matches);
-  useEffect(() => {
-    const query = window.matchMedia(compactLabQuery);
-    const update = () => setCompactLab(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
   const [announcedGuide, setAnnouncedGuide] = useState("");
   const [algorithmOpen, setAlgorithmOpen] = useState(false);
   useEffect(() => { if (!visible) setAlgorithmOpen(false); }, [visible]);
+  const [formulaOpen, setFormulaOpen] = useState(false);
+  useEffect(() => { setFormulaOpen(false); }, [visible, stage]);
   useEffect(() => { setSeenHints(loadSeenHints()); }, []);
   const { position: p, jump } = usePlayhead(stage, replay, intro);
   const [history, setHistory] = useState(() => [...presetExample.trials]);
@@ -271,7 +285,9 @@ export default function StepExplanation({
   const [focused, setFocused] = useState<number | null>(null);
   const [inspected, setInspected] = useState<number | null>(null);
   const canvas = usePlotSize();
-  const { width: W, height: H, bottom, lane, minimumPlotHeight, curveHeight: laneCurveHeight }: LabGeometry = labLayout(canvas.width, canvas.height, labBottomInset(p, canvas.typeScale));
+  const { width: W, height: H, bottom, lane, minimumPlotHeight, curveHeight: laneCurveHeight }: LabGeometry = labLayout(
+    canvas.width, canvas.height, labBottomInset(p, canvas.typeScale), { fitWidth: true },
+  );
   const left = 40, right = W - 32;
   const scoring = clamp((p - 5) / 0.25) * (1 - clamp(p - 7));
   const project = clamp(p - 2) * (1 - clamp((p - 7) / 0.45));
@@ -281,6 +297,7 @@ export default function StepExplanation({
   const screenScale = Math.max(1, W / canvas.width);
   // Text-coupled geometry (label offsets, pills) follows the fluid chart type size.
   const ui = screenScale * canvas.typeScale;
+  const laneTitleOffset = Math.min(lane - 32, Math.max(50, 26 + 22 * ui));
   const kernelPicking = !intro && stage === 4;
   const sx = (x: number) => left + (x + 5) / 10 * (right - left);
   const sy = (y: number) => bottom - y / 8 * (bottom - 35);
@@ -360,31 +377,35 @@ export default function StepExplanation({
   // List every option so the learner can compare them without switching.
   const weightMath = String.raw`\begin{array}{ll}\text{Uniform}&w_i\propto 1\\[2pt]\text{Recency}&w_i\propto r_i\\[2pt]\text{Improvement}&w_i\propto\max(0,\,y^*-y_i)\end{array}`;
   const messages = [
-    "Minimize y using a black-box function.",
-    rounds > 0 ? "New observation added. Split the data again." : initialComplete ? "Tap the grid to split Good and Bad." : "Pick a point x. Observe its value.",
-    "Split data into Good and Bad.",
-    "Model where Good and Bad inputs occur.",
-    "Spread each point into a density on [−5, 5]. Zᵢ is the Gaussian mass in that interval.",
-    "Sum weighted kernels into densities.",
-    "Roll the dice. Find your next move.",
-    "Predict the Winner",
-    "Evaluate the chosen input. Add the observation.",
+    "Minimize y = f(x)",
+    rounds > 0 ? "New trial added · split again" : initialComplete ? "Tap the grid to split" : "Pick 3 points on x",
+    "Split Good & Bad",
+    "Model Good & Bad",
+    "Place a kernel per point",
+    "Sum kernels into densities",
+    "Roll the dice",
+    "Predict the winner",
+    "Evaluate & add trial",
   ];
-  const densityTerm = (kind: "Good" | "Bad") => p < 4.3
-    ? String.raw`\sum_{i\in\mathrm{${kind}}}\htmlClass{journey-formula-active}{w_i} k_i(x)`
-    : p < 4.65 ? String.raw`\htmlClass{journey-formula-active}{\sum_{i\in\mathrm{${kind}}}w_i k_i(x)}`
-    : String.raw`\sum_{i\in\mathrm{${kind}}}w_i k_i(x)`;
-  const priorTerm = p >= 4.65 ? String.raw`+\htmlClass{journey-prior}{w_0p_0(x)}` : "";
-  const densityExpansion = (kind: "Good" | "Bad") => `${densityTerm(kind)}${priorTerm}`;
+  const densityExpansion = (indices: string) => {
+    const sum = String.raw`\sum_{${indices}}`;
+    if (p < 4.3) return String.raw`${sum}\htmlClass{journey-formula-active}{w_i} k_i(x)`;
+    if (p < 4.65) return String.raw`\htmlClass{journey-formula-active}{${sum}w_i k_i(x)}`;
+    return String.raw`${sum}w_i k_i(x)+\htmlClass{journey-prior}{w_0p_0(x)}`;
+  };
+  const fullFormula = stage === 4 ? kernelFormula
+    : stage === 5 ? String.raw`\begin{aligned}p(x\mid\mathcal D_{\mathrm{Bad}})&\approx ${badMath}(x)=${densityExpansion(String.raw`i\in\mathrm{Bad}`)}\\[6pt]p(x\mid\mathcal D_{\mathrm{Good}})&\approx ${goodMath}(x)=${densityExpansion(String.raw`i\in\mathrm{Good}`)}\end{aligned}`
+    : stage === 7 ? String.raw`\begin{gathered}${acquisitionFormula}\\[6pt]${nextFormula}\end{gathered}`
+    : undefined;
   const formulas = [
     String.raw`\begin{gathered}\min_x y,\quad y=f(x)\\[4pt]f:\text{ black box}\end{gathered}`,
     querying ? String.raw`x_{${querying.id}}=${querying.x.toFixed(1)},\qquad y_{${querying.id}}=f(x_{${querying.id}})${queryProgress > 0.65 ? `=${querying.y.toFixed(1)}` : ""}` : rounds > 0 ? String.raw`\mathcal D\leftarrow\mathcal D\cup\{(x_{\mathrm{next}},y_{\mathrm{next}})\}` : String.raw`y_i=f(x_i),\quad i=1,\ldots,${!intro && !initialComplete ? chosen.length + autoShown : history.length}`,
     String.raw`\htmlClass{journey-good}{\mathrm{Good}:\ y_i\leq y^*}\quad\htmlClass{journey-bad}{\mathrm{Bad}:\ y_i>y^*}`,
     "",
-    compactLab ? kernelFormulaCompact : kernelFormula,
-    String.raw`\begin{aligned}p(x\mid\mathcal D_{\mathrm{Bad}})&\approx ${badMath}(x)=${densityExpansion("Bad")}\\[6pt]p(x\mid\mathcal D_{\mathrm{Good}})&\approx ${goodMath}(x)=${densityExpansion("Good")}\end{aligned}`,
+    normalKernel,
+    String.raw`${goodMath}(x),\,${badMath}(x)=${densityExpansion("i")}`,
     String.raw`z_1,\ldots,z_M\sim ${goodMath}(x)`,
-    compactLab ? String.raw`\begin{gathered}${acquisitionFormula}\\[6pt]${nextFormula}\end{gathered}` : String.raw`${acquisitionFormula},\qquad ${nextFormula}`,
+    String.raw`${inlineAcquisition},\quad x_{\mathrm{next}}=\arg\max_{z_j}\,${ratioMath}(z_j)`,
     p < 7.95 || !acquisitionRevealed ? String.raw`y_{\mathrm{next}}=f(x_{\mathrm{next}})` : String.raw`(x_{\mathrm{next}},y_{\mathrm{next}})=(${nextTrial.x.toFixed(1)},${nextTrial.y.toFixed(1)})`,
   ];
 
@@ -396,13 +417,13 @@ export default function StepExplanation({
     paused: !visible || intro,
   }), [stage, taskPending, initialComplete, splitConfirmed, chosen.length, placed.length, visibleDrawn, settings.candidates, visible, intro]);
   const eligibleGuide = nextLabGuide(guideContext, seenHints, doneTasks);
-  const guide = animating || showSoundPrompt || algorithmOpen ? null : eligibleGuide;
+  const guide = animating || showSoundPrompt || algorithmOpen || formulaOpen ? null : eligibleGuide;
   const activeHint = guide?.kind === "control" ? guide.id : null;
   const activeTask = guide?.kind === "task" ? guide.id : null;
   const hint = activeHint ? labHints[activeHint] : null;
   const hintPhase = activeHint && usedHints.has(activeHint) ? "meaning" : "action";
   const guideMessage = activeTask === "sample" && visibleDrawn > 0
-    ? "Select the die to roll again, or choose Roll the rest."
+    ? "Select the die to roll again, or choose Roll rest."
     : activeTask ? taskGuides[activeTask].action : hint?.[hintPhase];
   const infoDisabled = false;
   const guideAnnouncement = activeTask ? taskGuides[activeTask].announcement
@@ -871,19 +892,19 @@ export default function StepExplanation({
     </g>;
   }
 
-  return <>{intro && <div className="lab-intro-shell">
-    <div className="lab-objective-toolbar lab-objective-toolbar-preview">
-      <LabObjectivePicker value={preset} onChange={selectPreset} />
-    </div>
-    <LabIntro key={preset} trials={presetExample.trials} nextX={nextTrial.x} objectivePreset={preset} onExplore={startLab} />
-  </div>}<section hidden={intro} ref={sectionRef} data-stage={stage} data-guide-region={guideRegion} data-hint={actionHint ?? undefined} className={`journey ${intro ? "journey-intro" : "journey-started"}  ${!intro && stage === 1 && !initialComplete ? "journey-picking" : ""}`} aria-label="Interactive TPE walkthrough" tabIndex={0} onKeyDown={(event) => {
+  return <>{intro && <LabIntro trials={presetExample.trials} nextX={nextTrial.x} objectivePreset={preset}
+    onObjectiveChange={selectPreset} onExplore={startLab} />}
+  <section hidden={intro} ref={sectionRef} data-stage={stage} data-guide-region={guideRegion} data-hint={actionHint ?? undefined}
+    className={`journey${!intro && stage === 1 && !initialComplete ? " journey-picking" : ""}`}
+    aria-label="Interactive TPE walkthrough" tabIndex={0} onKeyDown={(event) => {
     if (event.key === " " && animating && !event.defaultPrevented && event.target === event.currentTarget) {
       event.preventDefault();
       jump(stage);
       return;
     }
-    if (event.target instanceof HTMLSelectElement) return;
-    if (event.key === "Escape" && guide && !event.defaultPrevented && !event.currentTarget.querySelector(".lab-missions-panel:popover-open")) {
+    if (event.target instanceof Element && event.target.closest("select, [popover]")) return;
+    if (event.key === "Escape" && guide && !event.defaultPrevented
+      && !event.currentTarget.querySelector(".lab-stage-bar :popover-open")) {
       event.preventDefault();
       dismissGuide(true);
       return;
@@ -892,19 +913,15 @@ export default function StepExplanation({
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") { event.preventDefault(); move(event.key === "ArrowRight" ? 1 : -1); }
   }}>
     <span className="sr-only" role="status">{visible ? announcedGuide : ""}</span>
-    {/* lab-slot: hud */}
-    {!intro && <div className="lab-top-strip">
+    {!intro && <div className="lab-stage-bar">
       <LabObjectivePicker value={preset} onChange={selectPreset} />
+      <div className="journey-heading">
+        <p className="journey-message">{messages[stage]}</p>
+        <LabStageFormula stage={stage} tex={formulas[stage]} fullTex={fullFormula}
+          onToggle={(event) => setFormulaOpen(event.currentTarget.matches(":popover-open"))} />
+      </div>
       <LabProgressHud progress={progress} />
     </div>}
-    <div className="journey-heading"><div className="journey-heading-main">
-    {/* Both split headings share one grid cell, sized to the taller content.
-        Revealing the split never resizes or reprojects the canvas. */}
-    {(stage === 1 || stage === 2 ? [1, 2] : [stage]).map((headingStage) => <div key={headingStage} className="journey-heading-step" data-heading-stage={headingStage} aria-hidden={headingStage !== stage}>
-      <p className="journey-message">{messages[headingStage]}</p>
-      <div className={`journey-formula ${headingStage === 3 || headingStage === 4 || headingStage === 5 ? "journey-formula-pair" : ""}`}><JourneyMath tex={formulas[headingStage]} /></div>
-    </div>)}
-    </div></div>
     {algorithmContainer ? createPortal(<><div className="header-algorithm">
       <button className="algorithm-trigger" popoverTarget="lab-algorithm" aria-label="TPE Algorithm" title="TPE Algorithm"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path d="M5 3L1 8l4 5M11 3l4 5-4 5" /></svg><span>Algorithm</span></button>
       <aside id="lab-algorithm" className="algorithm-popover" popover="auto" aria-label="TPE Algorithm" onToggle={(event) => setAlgorithmOpen(event.currentTarget.matches(":popover-open"))}>
@@ -921,7 +938,7 @@ export default function StepExplanation({
       </aside>
     </div><LabTutorialButton onReplay={resetHints} /><LabSoundControls enabled={soundState === "on"} pending={soundState === "pending"}
       error={soundState === "error" && !showSoundPrompt} onToggle={() => void toggleSound()} /></>, algorithmContainer) : null}
-    <div className="journey-plot" style={{ "--journey-plot-min-height": `${minimumPlotHeight}px` } as CSSProperties}>
+    <div className="journey-plot" style={{ "--lab-min-plot-height": `${minimumPlotHeight}px` } as CSSProperties}>
     {showSoundPrompt && <div className="lab-sound-prompt" ref={soundPromptRef}>
       <p>Hear sound effects as you interact.</p>
       <div className="lab-sound-prompt-actions">
@@ -1011,7 +1028,7 @@ export default function StepExplanation({
                 <text x={sx(x)} y="23" textAnchor="middle">{x}</text>
               </g>)}
               {kind === "bad" && <text className="journey-axis-title" x={W - 4 * screenScale} y={-8 * ui} textAnchor="end">x</text>}
-              <text x={left} y={mix(-H * 0.29, (kind === "good" ? lane + 50 : 50) - laneBase, scoring)} className={`journey-${kind}`} opacity={project}>{p < 4.5 ? (kind === "good" ? "Good" : "Bad") : kind === "good" ? "ℓ(x)" : "g(x)"}</text>
+              <text x={left} y={mix(-H * 0.29, (kind === "good" ? lane + laneTitleOffset : laneTitleOffset) - laneBase, scoring)} className={`journey-${kind}`} opacity={project}>{p < 4.5 ? (kind === "good" ? "Good" : "Bad") : kind === "good" ? "ℓ(x)" : "g(x)"}</text>
             </g>
             <g className={`journey-${kind}`} opacity={densityVisibility} aria-hidden={stage < 4 || stage === 8}>
             {components[row].map(({ kernel, values, unweighted }, i) => {
@@ -1097,7 +1114,7 @@ export default function StepExplanation({
         <line x1={left} x2={right} y1={sampleBase} y2={sampleBase} />
         <g opacity={1 - evaluation}>
         {acquisitionRevealed && <path data-ratio-curve="true" d={path(ratios, sampleBase, ratioScale * scoreVisibility)} opacity={scoreVisibility} />}
-        {(stage === 6 || acquisitionRevealed) && <text className="journey-acquisition-title" x={left} y={stage === 6 ? sampleBase - 40 : lane * 2 + 50}>{stage === 6 ? `Candidates zⱼ · M = ${settings.candidates}` : ratioPlot.logarithmic ? "Acquisition · log(1 + ℓ/g)" : "Acquisition r(x)"}</text>}
+        {(stage === 6 || acquisitionRevealed) && <text className="journey-acquisition-title" x={left} y={stage === 6 ? sampleBase - 40 : lane * 2 + laneTitleOffset}>{stage === 6 ? `Candidates zⱼ · M = ${settings.candidates}` : ratioPlot.logarithmic ? "Acquisition · log(1 + ℓ/g)" : "Acquisition r(x)"}</text>}
         </g>
         {[-5,-4,-3,-2,-1,0,1,2,3,4,5].map((x) => <g key={x}><line x1={sx(x)} x2={sx(x)} y1={sampleBase} y2={sampleBase + 6} /><text x={sx(x)} y={sampleBase + 23} textAnchor="middle">{x}</text></g>)}
         <text x={W - 4 * screenScale} y={sampleBase - 8 * ui} textAnchor="end">x</text>
@@ -1126,7 +1143,7 @@ export default function StepExplanation({
               <line x1="0" x2="0" y1={sampleBase - y} y2={goodBase - Math.exp(candidate.logL) * densityScale - y} />
               <text x="10" y={goodBase - Math.exp(candidate.logL) * densityScale - y - 12}>z<tspan dy="0.27em" fontSize="73%">{i + 1}</tspan></text>
             </g>}
-            {(stage === 6 || !acquisitionRevealed) && inspected === i && <text className="journey-candidate-label" x="0" y={stage === 6 ? 49 : -14} textAnchor="middle">z<tspan dy="0.27em" fontSize="73%">{i + 1}</tspan></text>}
+            {stage === 7 && !acquisitionRevealed && inspected === i && <text className="journey-candidate-label" x="0" y="-14" textAnchor="middle">z<tspan dy="0.27em" fontSize="73%">{i + 1}</tspan></text>}
             {isWinner && p >= 7 && <g className="journey-winner-halo" aria-hidden="true"><circle r="13" /><path d="M0,-24 L-5,-32 L5,-32 Z" /></g>}
             {isWinner && revealNewBest && <circle className="lab-new-best-ring" r="17" aria-hidden="true" />}
             <circle style={{ "--draw-offset": `${goodBase - Math.exp(candidate.logL) * densityScale - sampleBase}px` } as CSSProperties}
@@ -1202,53 +1219,61 @@ export default function StepExplanation({
         {activeTask === "split" && <circle className="journey-guide-ring" cx={sx(0)} cy={sy(data.partition.threshold)} r={16 * screenScale} aria-hidden="true" />}
       </g>}
     </svg>
+    {revealNewBest && <LabNewBestBadge improvement={currentBestY - nextTrial.y} />}
     {!intro && sensitivity && <span className="lab-choose-delta" role="status">{sensitivity.message}</span>}
+    {!intro && (stage === 6 || stage === 7) && <LabChooseChallenge stage={stage} prediction={prediction}
+      winner={metrics[data.selectedIndex]} guess={undefined} inspected={inspected === null ? undefined : metrics[inspected]}
+      onReveal={revealAcquisition} placement="plot" showTelemetryHint={visibleDrawn > 0} />}
     </div>
     {/* lab-slot: coach-dock */}
     <div className="journey-coach-dock">
-      {revealNewBest && <LabNewBestBadge improvement={currentBestY - nextTrial.y} />}
       {guideMessage && placement && <LabHintBubble message={guideMessage} phase={hintPhase} placement={placement} onDismiss={dismissGuide} onSkipAll={skipTutorial} />}
     </div>
-    {!intro && <div className="journey-task" aria-live="polite">
-      {stage === 1 && !initialComplete && <><strong>Pick 3 points on the highlighted x-axis · {chosen.length} / 3</strong>{chosen.length === 3 && <span>Adding 7 spread-out inputs · {autoShown} / 7</span>}</>}
-      {(stage === 1 || stage === 2) && initialComplete && <span>
-        {history.length} observations{stage === 1 && rounds > 0 && activeTask !== "split" && " · Tap a height on the grid to split."}
-      </span>}
-      {stage === 4 && <strong>{allKernels ? "Kernels ready · tune h below" : placed.length >= 3 ? "Adding the remaining kernels…" : `Tap 3 points · ${placed.length} / 3`}</strong>}
-      {stage === 6 && <>
+    <div className="lab-control-deck" data-kernels-pending={stage === 4 && !allKernels || undefined}>
+      {stage === 1 && !initialComplete && <strong className="lab-task-status" role="status">
+        {chosen.length === 3 ? `Adding 7 spread-out inputs · ${autoShown} / 7` : `Pick 3 points on x · ${chosen.length} / 3`}
+      </strong>}
+      {stage === 4 && !allKernels && <strong className="lab-task-status" role="status">
+        {placed.length >= 3 ? "Adding the remaining kernels…" : `Tap 3 dots · ${placed.length}/3`}
+      </strong>}
+      {stage === 6 && <div className="lab-roll-controls">
         <button className={visibleDrawn === 0 ? "journey-action journey-primary journey-first-roll" : "journey-die"}
           disabled={animating || visibleDrawn >= settings.candidates} onClick={() => roll()}
           data-guide-target={activeTask === "sample" || undefined} aria-describedby={activeTask === "sample" ? labHintElementId : undefined}
           aria-label={visibleDrawn === 0 ? "Roll the dice" : `${visibleDrawn >= settings.candidates ? "All candidates sampled" : "Roll next candidate"}. Latest roll: ${data.candidates[visibleDrawn - 1]?.params.x.toFixed(1)}`}>
           {visibleDrawn === 0 ? "⚄ Roll the dice" : <span className="journey-die-face" key={`${settings.seed}-${visibleDrawn}`}>
-            <small>z{visibleDrawn}</small><strong>{data.candidates[visibleDrawn - 1]?.params.x.toFixed(1)}</strong>
+            <span>z<sub>{visibleDrawn}</sub> ·</span><strong>{data.candidates[visibleDrawn - 1]?.params.x.toFixed(1)}</strong>
           </span>}
         </button>
-        <span className="journey-roll-status">{visibleDrawn} / {settings.candidates} candidates{visibleDrawn > 0 && visibleDrawn < settings.candidates && <small>Tap the die to roll again</small>}</span>
-        {visibleDrawn > 0 && visibleDrawn < settings.candidates && <button className="journey-action" disabled={animating} onClick={() => roll(true)}>Roll the rest →</button>}
-      </>}
-
-    </div>}
-    {/* lab-slot: choose-overlay */}
-    {!intro && <LabChooseChallenge stage={stage} prediction={prediction} winner={metrics[data.selectedIndex]}
-      guess={prediction.guessedIndex === null ? undefined : metrics[prediction.guessedIndex]}
-      inspected={inspected === null ? undefined : metrics[inspected]} onReveal={revealAcquisition} />}
-    <div className="journey-controls">
-      <fieldset disabled={stage === 8} aria-disabled={controlDisabled}>
+        <span className="journey-roll-status" role="status">{visibleDrawn}/{settings.candidates}<span className="sr-only"> candidates sampled</span></span>
+        {visibleDrawn > 0 && visibleDrawn < settings.candidates && <button className="journey-action" disabled={animating} onClick={() => roll(true)}>Roll rest →</button>}
+      </div>}
+      {stage === 7 && <LabChooseChallenge stage={stage} prediction={prediction} winner={metrics[data.selectedIndex]}
+        guess={prediction.guessedIndex === null ? undefined : metrics[prediction.guessedIndex]}
+        inspected={undefined} onReveal={revealAcquisition} placement="controls" />}
+      {stage >= 2 && stage <= 7 && <fieldset aria-disabled={controlDisabled}>
         {(stage === 2 || stage === 3) && <Range hint="gamma" infoDisabled={infoDisabled} hinted={activeHint === "gamma"} name="Good fraction" symbol="γ" value={settings.gamma} min={1 / history.length} max={(history.length - 1) / history.length} step={1 / history.length} onChange={(gamma) => { noteControlUsed("gamma"); change({ gamma: fractionForCount(Math.round(gamma * history.length), history.length) }); }} />}
         {stage === 4 && <Range hint="bandwidth" infoDisabled={infoDisabled} hinted={activeHint === "bandwidth"} name="Bandwidth" symbol="h" value={settings.bandwidth} min={0.2} max={1.5} step={0.05} onChange={(bandwidth) => { noteControlUsed("bandwidth"); change({ bandwidth }); }} />}
         {stage === 5 && <><Range audio={audio} hint="prior" infoDisabled={infoDisabled} hinted={activeHint === "prior"} name="Prior" symbol="α" value={settings.priorWeight} min={0} max={10} step={0.25} onChange={(priorWeight) => { noteControlUsed("prior"); change({ priorWeight }); }} />
-          <label className="journey-weight">Weighting <select aria-label="Weighting" data-guide-target={activeHint === "weights" || undefined} aria-describedby={activeHint === "weights" ? labHintElementId : undefined} value={settings.weights} onChange={(e) => { noteControlUsed("weights"); change({ weights: e.target.value as ExplanationSettings["weights"] }); }}><option value="uniform">Uniform</option><option value="recency">Recency</option><option value="ei">Improvement</option></select></label>
-          <LabInfo id="weights" disabled={infoDisabled}><span className="journey-weight-note"><HelpMath inline tex="r_i" /> is the trial-order rank in the group and <HelpMath inline tex="y^*" /> the split. Improvement applies to Good; Bad stays uniform. With the prior's <HelpMath inline tex={String.raw`w_0=\alpha/(n+\alpha)`} />, each group's weights sum to 1.</span><JourneyMath tex={weightMath} /></LabInfo></>}
+          <div className="journey-weight">
+            <label><span className="lab-weight-name">Weighting</span><select aria-label="Weighting" data-guide-target={activeHint === "weights" || undefined} aria-describedby={activeHint === "weights" ? labHintElementId : undefined} value={settings.weights} onChange={(e) => { noteControlUsed("weights"); change({ weights: e.target.value as ExplanationSettings["weights"] }); }}><option value="uniform">Uniform</option><option value="recency">Recency</option><option value="ei">Improvement</option></select></label>
+            <LabInfo id="weights" disabled={infoDisabled}><span className="journey-weight-note"><HelpMath inline tex="r_i" /> is the trial-order rank in the group and <HelpMath inline tex="y^*" /> the split. Improvement applies to Good; Bad stays uniform. With the prior's <HelpMath inline tex={String.raw`w_0=\alpha/(n+\alpha)`} />, each group's weights sum to 1.</span><JourneyMath tex={weightMath} /></LabInfo>
+          </div></>}
         {(stage === 6 || stage === 7) && <><Range hint="candidates" infoDisabled={infoDisabled} hinted={activeHint === "candidates"} name="Candidates" symbol="M" value={settings.candidates} min={1} max={explanationCandidateLimit} step={1} onChange={(candidates) => { noteControlUsed("candidates"); change({ candidates }); }} /><button className="journey-icon" aria-label="Resample candidates" title="Resample candidates" onClick={() => { if (controlDisabled) return; change({ seed: settings.seed + 1 }); }}>↻</button></>}
-      </fieldset>
+      </fieldset>}
     </div>
     <nav className="journey-navigation" aria-label="Walkthrough navigation">
-      <button className="journey-reset" aria-label="Restart walkthrough" title="Reset all observations and settings" onClick={restart}>Start over</button>
-      <button className="journey-replay" aria-label="Replay current step" aria-disabled={intro || stage === 0 || animating || (taskPending && stage !== 4)} onClick={replayStep}>↻ Replay</button>
+      <button className="journey-reset" aria-label="Restart walkthrough" title="Reset all observations and settings" onClick={restart}>
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M4 3v4h4M4 7a5 5 0 1 1 1 5" /></svg>
+        <span className="lab-nav-label">Start over</span>
+      </button>
       <button className="journey-arrow" aria-label="Previous step" aria-disabled={stage === 0 || (rounds === 0 && animating)} onClick={() => move(-1)}>←</button>
       <LabStepper currentStage={stage} onSelect={jumpToStage} />
       <button className="journey-arrow" aria-label={stage === 8 ? "Continue with new observation" : "Next step"} title={stage === 8 ? "Continue with new observation" : "Next step"} aria-disabled={intro || (!animating && (stage === 1 || (rounds === 0 && taskPending)))} onClick={() => move(1)}>→</button>
+      <button className="journey-replay" aria-label="Replay current step" title="Replay current step" aria-disabled={intro || stage === 0 || animating || (taskPending && stage !== 4)} onClick={replayStep}>
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M12 3v4H8m4 0a5 5 0 1 0-1 5" /></svg>
+        <span className="lab-nav-label">Replay</span>
+      </button>
     </nav>
   </section></>;
 }

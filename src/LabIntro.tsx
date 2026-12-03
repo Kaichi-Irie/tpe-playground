@@ -3,6 +3,7 @@ import { usePlotSize } from "./usePlotSize";
 import { getObjective, type ObjectivePreset } from "./objectives";
 import { explanationGrid } from "./explanation";
 import type { Trial } from "./oneParamTpe";
+import LabObjectivePicker from "./LabObjectivePicker";
 import "./lab-intro.css";
 
 const command = "python tpe.py";
@@ -12,12 +13,25 @@ function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
-export default function LabIntro({ trials, nextX, objectivePreset, onExplore }: {
+type LabIntroProps = {
   trials: readonly Trial[];
   nextX: number;
   objectivePreset: ObjectivePreset;
+  onObjectiveChange?: (preset: ObjectivePreset) => void;
   onExplore: () => void;
-}) {
+};
+
+export default function LabIntro({ onObjectiveChange, ...workbench }: LabIntroProps) {
+  return <section className="lab-intro" aria-label="TPE experiment preview">
+    <div className="lab-intro-heading">
+      <div><h2>Find the x that minimizes y.</h2><p>Try x. Observe y = f(x). Let TPE choose where to try next.</p></div>
+      {onObjectiveChange && <LabObjectivePicker value={workbench.objectivePreset} onChange={onObjectiveChange} />}
+    </div>
+    <LabIntroWorkbench key={workbench.objectivePreset} {...workbench} />
+  </section>;
+}
+
+function LabIntroWorkbench({ trials, nextX, objectivePreset, onExplore }: Omit<LabIntroProps, "onObjectiveChange">) {
   const exploreRef = useRef<HTMLButtonElement>(null);
   const questionId = useId();
   const skipFocused = useRef(false);
@@ -106,8 +120,7 @@ export default function LabIntro({ trials, nextX, objectivePreset, onExplore }: 
     };
   }
 
-  return <section className="lab-intro" aria-label="TPE experiment preview">
-    <div className="lab-intro-heading"><h2>Find the x that minimizes y.</h2><p>Try x. Observe y = f(x). Let TPE choose where to try next.</p></div>
+  return (
     <div className="lab-intro-workbench">
       <div className="lab-terminal" role="group" aria-label="Simulated Python terminal">
         <div className="lab-terminal-title"><span>tpe.py · experiment</span><div className="lab-terminal-actions">{!ready && <button className="lab-skip" onFocus={() => { skipFocused.current = true; }} onBlur={() => { skipFocused.current = false; }} onClick={() => setTick(doneAt)}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d="M3 3l7 5-7 5V3ZM11 3h2v10h-2z" /></svg>Skip</button>}<button onClick={() => setPaused((value) => !value)} disabled={ready}><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false"><path d={paused ? "M4 2l9 6-9 6V2Z" : "M3 2h4v12H3zM9 2h4v12H9z"} /></svg>{paused ? "Resume" : "Pause"}</button></div></div>
@@ -155,5 +168,5 @@ export default function LabIntro({ trials, nextX, objectivePreset, onExplore }: 
         </svg>
       </div>
     </div>
-  </section>;
+  );
 }

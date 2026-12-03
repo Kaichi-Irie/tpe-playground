@@ -11,7 +11,6 @@ export default function LabStepper({ currentStage, onSelect }: { currentStage: n
         </button>
       </li>)}
     </ol>
-    <span className="lab-stepper-current" aria-hidden="true">{labStageNames[currentStage]}</span>
     <span className="sr-only" aria-live="polite">{labStageNames[currentStage]}</span>
   </div>;
 }

@@ -1158,6 +1158,26 @@ main > header.app-header { height: 56px; padding: 4px 0; gap: 16px; flex-wrap: n
   .visual-workspace.play-2d .canvas-plot { padding-top: 110px; }
 }
 
+main.page-lab { --app-header-height: 56px; }
+main.page-lab > header.app-header { height: var(--app-header-height); }
+.page-lab :is(.page-picker-menu, .algorithm-popover) {
+  top: var(--app-header-height);
+  max-height: calc(100dvh - var(--app-header-height) - 12px);
+}
+@media (max-width: 700px) {
+  main.page-lab { --app-header-height: 44px; }
+}
+@media (max-height: 500px) {
+  main.page-lab { --app-header-height: 40px; }
+  main.page-lab > header.app-header { gap: 4px; }
+  .page-lab .app-header :is(.algorithm-trigger, .theme-toggle, .source-link, .lab-sound-controls button) {
+    min-width: 36px;
+    height: 36px;
+    padding-inline: 6px;
+  }
+  .page-lab .app-header :is(.app-brand a, .page-picker, .app-tabs a) { min-height: 40px; }
+}
+
 .plot-stage, .play-3d .plot-tools, .tune-drawer { display: contents; }
 .tune-toggle, .tune-drawer-header, .view-reset svg { display: none; }
 
