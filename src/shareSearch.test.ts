@@ -1,6 +1,6 @@
 import { applyOptunaGpPreset, gpDefaults } from "./gpSettings";
 import { describe, expect, it } from "vitest";
-import { createShareUrl, readRoute, readSharedSearch, readPlay2DSharedSearch, readPlay3DSharedSearch, type SharedSearch } from "./shareSearch";
+import { createShareUrl, labHashForStage, readRoute, readSharedSearch, readPlay2DSharedSearch, readPlay3DSharedSearch, type SharedSearch } from "./shareSearch";
 import { applyOptunaPreset, bandwidthRange, candidateCounts, gammaRange, priorWeights, startupTrialCounts, weightOptions } from "./searchSettings";
 import { objectivePresets, type ObjectivePreset } from "./objectives";
 import { defaults, prior, runSearch, searchDefaults, trialLimit } from "./oneParamTpe";
@@ -118,9 +118,21 @@ describe("share links", () => {
 
   it.each([
     ["", "play-2d"], ["#play", "play-2d"], ["#play-2d", "play-2d"], ["#play-3d", "play-3d"], ["#lab", "lab"], ["#about", "about"],
-    ["#lab?seed=3", "lab"], ["#about?seed=3", "about"], ["#invalid?seed=3", "play-2d"], ["#play?seed=3", "play-2d"],
+    ["#lab?seed=3", "lab"], ["#lab?stage=invalid", "lab"], ["#lab?stage=model-inputs", "lab"],
+    ["#about?seed=3", "about"], ["#invalid?seed=3", "play-2d"], ["#play?seed=3", "play-2d"],
   ])("opens %s as %s without a settings payload", (hash, page) => {
     expect(readRoute(hash)).toEqual({ page, share: null });
+  });
+
+  it.each([["#lab?stage=density", 5], ["#lab?stage=CHOOSE", 7]])("opens %s at stage %i without shared settings", (hash, labStage) => {
+    expect(readRoute(hash)).toEqual({ page: "lab", share: null, labStage });
+  });
+
+  it.each([
+    [0, "#lab"], [1, "#lab?stage=observe"], [2, "#lab?stage=split"], [4, "#lab?stage=kernels"],
+    [5, "#lab?stage=density"], [6, "#lab?stage=sample"], [7, "#lab?stage=choose"], [8, "#lab?stage=evaluate"],
+  ])("writes stage %i as %s", (stage, hash) => {
+    expect(labHashForStage(stage)).toBe(hash);
   });
 
   it.each([

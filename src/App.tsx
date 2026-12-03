@@ -60,7 +60,7 @@ export default function App({ initialRoute = { page: "play-2d", share: null } }:
         try { localStorage.setItem("tpe-theme", next ? "dark" : "light"); } catch { /* Theme still works without storage. */ }
       }} actionSlot={<div className="lab-header-actions" ref={setAlgorithmContainer} />} />
       <ErrorBoundary routeKey={`${page}:${route.visit}`} onError={() => setLabVisited(false)}>
-      {(labVisited || page === "lab") && <div hidden={page !== "lab"} className="lab-page"><Suspense fallback={<p>Loading explanation…</p>}><StepExplanation visible={page === "lab"} algorithmContainer={page === "lab" ? algorithmContainer : null} />{page === "lab" && <ChunkLoadComplete />}</Suspense></div>}
+      {(labVisited || page === "lab") && <div hidden={page !== "lab"} className="lab-page"><Suspense fallback={<p>Loading explanation…</p>}><StepExplanation visible={page === "lab"} initialStage={route.page === "lab" ? route.labStage : undefined} stageNavigation={route.navigation} algorithmContainer={page === "lab" ? algorithmContainer : null} />{page === "lab" && <ChunkLoadComplete />}</Suspense></div>}
       <div hidden={page === "about" || page === "lab"} className="play-page">
       {page === "play-3d" ? <Suspense fallback={<p>Loading 3D explorer…</p>}><Play3D key={route.visit} sharedSettings={route.share} /><ChunkLoadComplete /></Suspense> : null}
       <Play2D active={page === "play-2d"} hidden={page !== "play-2d"} sharedSettings={page === "play-2d" ? route.share : null}

@@ -1,6 +1,6 @@
 import { alphaGestureHandlers } from "./alphaGesture";
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { acquisitionPlot, completeInitialInputs, buildExplanation, exampleFor, explanationCandidateLimit, explanationDefaults, explanationGrid, fixedExample, kernelContribution, evaluateExplanation, splitAtThreshold, fractionForCount, type ExplanationExample, type ExplanationSettings } from "./explanation";
@@ -8,11 +8,13 @@ import { getObjective, type ObjectivePreset } from "./objectives";
 import "./step-explanation.css";
 import { samplingReducer } from "./labSampling";
 import LabIntro from "./LabIntro";
+import LabStepper from "./LabStepper";
 import { splitTrials, type Trial } from "./oneParamTpe";
 import { LabAudio } from "./labAudio";
 import LabSoundControls from "./LabSoundControls";
 import { densityPriorLabelOffset, labBottomInset, labLayout } from "./labLayout";
-import { journeyStops, labStageNames } from "./labStages";
+import { journeyStops, labStageNames, prerequisitesFor, stepperStops } from "./labStages";
+import { labHashForStage } from "./shareSearch";
 import { usePlotSize } from "./usePlotSize";
 import { clearSeenHints, completedTaskGuides, guidePlacement, labHintIds, labHints, loadSeenHints, nextLabGuide, saveSeenHints, taskGuideIds, taskGuides, type LabHintId, type LabTaskGuideId } from "./labHints";
 import LabHintBubble, { labHintElementId } from "./LabHintBubble";
@@ -95,7 +97,7 @@ function usePlayhead(target: number, replay: number, preview: boolean) {
       return;
     }
     let started: number | undefined;
-    const duration = preview ? 1400 : target < start ? 650 : target === 4 ? 1200 : target === 5 ? 6500 : target === 6 ? 1200 : target === 8 ? 5000 : 1150;
+    const duration = preview ? 1400 : target < start ? 650 : target === 4 ? 1200 : target === 5 ? 3000 : target === 6 ? 1200 : target === 8 ? 2600 : 1150;
     const tick = (now: number) => {
       started ??= now;
       const elapsed = clamp((now - started) / duration);
@@ -136,7 +138,18 @@ export function Range({ name, symbol, value, min, max, step, onChange, audio, hi
     <output>{Number(value.toFixed(2))}</output></div>;
 }
 
-export default function StepExplanation({ example = fixedExample, algorithmContainer, visible = true }: { example?: ExplanationExample; algorithmContainer?: HTMLElement | null; visible?: boolean }) {
+export default function StepExplanation({
+  example = fixedExample, algorithmContainer, visible = true, initialStage, stageNavigation,
+}: {
+  example?: ExplanationExample;
+  algorithmContainer?: HTMLElement | null;
+  visible?: boolean;
+  initialStage?: number | null;
+  stageNavigation?: number;
+}) {
+  const requestedStage = stepperStops.find((stop) => stop === initialStage);
+  const [startingStage] = useState(requestedStage ?? 0);
+  const startingPrerequisites = prerequisitesFor(startingStage);
   const [preset] = useState(example.objectivePreset);
   const presetExample = useMemo(() => preset === example.objectivePreset ? example : exampleFor(preset), [example, preset]);
   const emitLabEvent = useCallback((_event: LabEvent) => {
@@ -162,21 +175,21 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
   const soundPromptRef = useRef<HTMLDivElement>(null);
   const [soundState, setSoundState] = useState<"off" | "pending" | "on" | "error">("off");
   const [soundPromptDismissed, setSoundPromptDismissed] = useState(false);
-  const [intro, setIntro] = useState(true);
+  const [intro, setIntro] = useState(startingStage === 0);
   const [rounds, setRounds] = useState(0);
   useEffect(() => {
     if (!intro) sectionRef.current?.focus({ preventScroll: true });
   }, [intro]);
-  const [stage, setStage] = useState(0);
+  const [stage, setStage] = useState(startingStage);
   const [chosen, setChosen] = useState<number[]>([]);
   const [autoShown, setAutoShown] = useState(0);
   const [inputX, setInputX] = useState(0);
-  const [initialComplete, setInitialComplete] = useState(false);
-  const [splitConfirmed, setSplitConfirmed] = useState(false);
+  const [initialComplete, setInitialComplete] = useState(startingPrerequisites.completeInitial);
+  const [splitConfirmed, setSplitConfirmed] = useState(startingPrerequisites.confirmSplit);
   const [placed, setPlaced] = useState<number[]>([]);
-  const [allKernels, setAllKernels] = useState(false);
+  const [allKernels, setAllKernels] = useState(startingPrerequisites.revealAllKernels);
   // Preserve the sampled prefix when M temporarily hides some candidates.
-  const [drawn, dispatchSampling] = useReducer(samplingReducer, 0);
+  const [drawn, dispatchSampling] = useReducer(samplingReducer, startingPrerequisites.revealAllCandidates ? explanationDefaults.candidates : 0);
   useEffect(() => {
     if (intro || stage !== 4 || placed.length < 3 || allKernels) return;
     const timer = window.setTimeout(() => { preserveLessonFocus(); setAllKernels(true); setFocused(null); }, 1000);
@@ -192,6 +205,20 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
     return () => window.clearTimeout(timer);
   }, [intro, chosen.length, initialComplete, autoShown]);
   const [replay, setReplay] = useState(0);
+  const lastStageRequest = useRef({ requestedStage, stageNavigation });
+  const followStageLink = useEffectEvent((targetStage: number) => jumpToStage(targetStage, false));
+  useEffect(() => {
+    if (!visible || typeof window === "undefined") return;
+    const previous = lastStageRequest.current;
+    lastStageRequest.current = { requestedStage, stageNavigation };
+    if ((requestedStage !== previous.requestedStage || stageNavigation !== previous.stageNavigation)
+      && requestedStage !== undefined) {
+      followStageLink(requestedStage);
+      if (intro || requestedStage !== stage) return;
+    }
+    const hash = labHashForStage(intro ? 0 : stage);
+    if (window.location.hash !== hash) window.history.replaceState(null, "", hash);
+  }, [visible, requestedStage, stageNavigation, intro, stage]);
   // Coach hints: point at a control, then explain it once the learner uses it.
   const [seenHints, setSeenHints] = useState<ReadonlySet<LabHintId>>(() => new Set());
   const [usedHints, setUsedHints] = useState<ReadonlySet<LabHintId>>(() => new Set());
@@ -469,6 +496,26 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
     setStage(nextStage);
     emitLabEvent({ type: "stageEntered", stage: nextStage });
   }
+  function jumpToStage(targetStage: number, animate = true) {
+    if (targetStage === stage) {
+      if (!animate || animating) jump(stage);
+      return;
+    }
+    const prerequisites = prerequisitesFor(targetStage);
+    if (prerequisites.completeInitial) setInitialComplete(true);
+    if (prerequisites.confirmSplit) setSplitConfirmed(true);
+    if (prerequisites.revealAllKernels) setAllKernels(true);
+    if (prerequisites.revealAllCandidates) dispatchSampling({ type: "rollRest", limit: settings.candidates });
+    preserveLessonFocus();
+    setFocused(null);
+    setInspected(null);
+    setIntro(false);
+    const targetIndex = journeyStops.findIndex((stop) => stop === targetStage);
+    const currentIndex = journeyStops.findIndex((stop) => stop === stage);
+    if (!animate) jump(targetStage);
+    else if (Math.abs(targetIndex - currentIndex) > 1) jump(journeyStops[targetIndex - 1]);
+    enterStage(targetStage);
+  }
   function startLab() {
     sectionRef.current?.focus({ preventScroll: true });
     emitLabEvent({ type: "lessonStarted", preset });
@@ -529,8 +576,10 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
     }
   }
   function move(direction: number) {
+    if (intro) return;
+    if (animating && direction > 0) { jump(stage); return; }
     if (stage === 1 && initialComplete && direction > 0) return;
-    if (intro || (rounds === 0 && (animating || (direction > 0 && taskPending)))) return;
+    if (rounds === 0 && (animating || (direction > 0 && taskPending))) return;
     if (stage === 6 && direction > 0) finishTasks(["sample"]);
     if (rounds > 0 && direction > 0) {
       if (stage === 4) setAllKernels(true);
@@ -638,6 +687,11 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
   }
 
   return <>{intro && <LabIntro trials={presetExample.trials} nextX={nextTrial.x} objectivePreset={preset} onExplore={startLab} />}<section hidden={intro} ref={sectionRef} data-stage={stage} data-guide-region={guideRegion} data-hint={actionHint ?? undefined} className={`journey ${intro ? "journey-intro" : "journey-started"}  ${!intro && stage === 1 && !initialComplete ? "journey-picking" : ""}`} aria-label="Interactive TPE walkthrough" tabIndex={0} onKeyDown={(event) => {
+    if (event.key === " " && animating && !event.defaultPrevented && event.target === event.currentTarget) {
+      event.preventDefault();
+      jump(stage);
+      return;
+    }
     if (event.target instanceof HTMLSelectElement) return;
     if (event.key === "Escape" && guide && !event.defaultPrevented) {
       event.preventDefault();
@@ -694,7 +748,9 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
       if (!point) return;
       setInputX(Math.round(Math.max(-5, Math.min(5, (point.x - left) / (right - left) * 10 - 5)) * 10) / 10);
     }} onClick={(event) => {
-      if (stage !== 1 || intro || initialComplete || (event.target as Element).closest("[role=button]")) return;
+      if (event.defaultPrevented || (event.target as Element).closest("[role=button], button, a, input, select, textarea")) return;
+      if (animating) { jump(stage); return; }
+      if (stage !== 1 || intro || initialComplete) return;
       pickAt(event.clientX, event.clientY);
     }} className="journey-canvas" style={{ "--chart-zoom": screenScale } as CSSProperties} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${labStageNames[stage]}: ${stage === 0 ? 0 : !intro && !initialComplete ? chosen.length + autoShown : stage === 8 && !animating ? history.length + 1 : history.length} observations`}>
       <defs><clipPath id="journey-density-clip"><rect x={left} y="0" width={right - left} height={H + 20} /></clipPath></defs>
@@ -956,8 +1012,8 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
       <button className="journey-reset" aria-label="Restart walkthrough" title="Reset all observations and settings" onClick={restart}>Start over</button>
       <button className="journey-replay" aria-label="Replay current step" aria-disabled={intro || stage === 0 || animating || (taskPending && stage !== 4)} onClick={replayStep}>↻ Replay</button>
       <button className="journey-arrow" aria-label="Previous step" aria-disabled={stage === 0 || (rounds === 0 && animating)} onClick={() => move(-1)}>←</button>
-      <span aria-live="polite">{labStageNames[stage]}</span>
-      <button className="journey-arrow" aria-label={stage === 8 ? "Continue with new observation" : "Next step"} title={stage === 8 ? "Continue with new observation" : "Next step"} aria-disabled={intro || (stage === 1 || (rounds === 0 && (animating || taskPending)))} onClick={() => move(1)}>→</button>
+      <LabStepper currentStage={stage} onSelect={jumpToStage} />
+      <button className="journey-arrow" aria-label={stage === 8 ? "Continue with new observation" : "Next step"} title={stage === 8 ? "Continue with new observation" : "Next step"} aria-disabled={intro || (!animating && (stage === 1 || (rounds === 0 && taskPending)))} onClick={() => move(1)}>→</button>
     </nav>
   </section></>;
 }

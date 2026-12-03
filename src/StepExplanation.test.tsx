@@ -18,6 +18,19 @@ it("opens with an experiment and keeps the lesson hidden until requested", () =>
   expect(html).not.toContain("Run TPESampler");
 });
 
+it("server-renders a Density deep link with all seven stage buttons", () => {
+  const html = renderToStaticMarkup(<StepExplanation initialStage={5} />);
+  expect(html).not.toContain("Simulated Python terminal");
+  expect(html).toMatch(/<section data-stage="5"[^>]*aria-label="Interactive TPE walkthrough"/);
+  expect(html).toContain('aria-label="Density: 10 observations"');
+
+  const rail = html.match(/<ol class="lab-stepper-rail">.*?<\/ol>/)?.[0] ?? "";
+  const labels = Array.from(rail.matchAll(/<button[^>]*aria-label="([^"]+)"/g), ([, label]) => label);
+  expect(labels).toEqual(["Observe", "Split", "Kernels", "Density", "Sample", "Choose", "Evaluate"]);
+  expect(rail).toMatch(/aria-label="Density" aria-current="step"/);
+  expect(rail.match(/data-complete="true"/g)).toHaveLength(3);
+});
+
 it("offers a button to replay the Lab tutorial", () => {
   const html = renderToStaticMarkup(<LabTutorialButton onReplay={() => {}} />);
   expect(html).toMatch(/<button[^>]*aria-label="Replay the Lab tutorial"[^>]*title="Replay the Lab tutorial"[^>]*>.*?<span>Tutorial<\/span><\/button>/s);
