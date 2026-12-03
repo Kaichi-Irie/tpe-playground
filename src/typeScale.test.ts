@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 // @ts-expect-error Node's built-in filesystem is available in Vitest without Node types.
 import { readFileSync } from "node:fs";
 
-const stylesheets = ["style.css", "step-explanation.css", "lab-intro.css"].map((file) =>
+const stylesheets = ["style.css", "step-explanation.css", "lab-intro.css", "lab-stepper.css"].map((file) =>
   (readFileSync(new URL(file, import.meta.url), "utf8") as string).replace(/\/\*[\s\S]*?\*\//g, ""),
 );
 

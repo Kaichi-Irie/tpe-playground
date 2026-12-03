@@ -1,0 +1,124 @@
+.lab-stepper {
+  width: min(54%, 36rem);
+  min-width: 0;
+}
+
+.lab-stepper-rail {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lab-stepper-rail li {
+  position: relative;
+}
+
+.lab-stepper-rail li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 16px;
+  left: calc(50% + 13px);
+  right: calc(-50% + 13px);
+  height: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+
+.lab-stepper-rail li[data-complete]::after {
+  background: var(--accent);
+}
+
+.lab-stepper-rail button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 2px;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--type-xs);
+}
+
+.lab-stepper-dot {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  font-variant-numeric: tabular-nums;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.lab-stepper-rail button:hover .lab-stepper-dot,
+.lab-stepper-rail [data-complete] .lab-stepper-dot {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.lab-stepper-rail [aria-current="step"] {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.lab-stepper-rail [aria-current="step"] .lab-stepper-dot {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.lab-stepper-current {
+  display: none;
+}
+
+.journey[data-guide-region] .journey-navigation:has(.lab-stepper) {
+  z-index: 5;
+}
+
+@media (max-width: 800px) {
+  .journey .journey-navigation:has(.lab-stepper) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas: "previous stages next" "reset reset replay";
+    gap: 0 8px;
+    flex-basis: auto;
+    padding-inline: 8px;
+  }
+
+  .lab-stepper {
+    grid-area: stages;
+    width: 100%;
+  }
+
+  .journey-navigation:has(.lab-stepper) .journey-arrow[aria-label="Previous step"] { grid-area: previous; }
+  .journey-navigation:has(.lab-stepper) .journey-arrow:last-child { grid-area: next; }
+  .journey-navigation:has(.lab-stepper) .journey-reset { grid-area: reset; justify-self: start; }
+  .journey-navigation:has(.lab-stepper) .journey-replay { grid-area: replay; justify-self: end; }
+  .journey-navigation:has(.lab-stepper) :is(.journey-reset, .journey-replay) {
+    position: static;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 640px) {
+  .lab-stepper-name {
+    display: none;
+  }
+
+  .lab-stepper-current {
+    display: block;
+    color: var(--text);
+    font-size: var(--type-xs);
+    text-align: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-stepper-dot { transition: none; }
+}

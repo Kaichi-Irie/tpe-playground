@@ -5,6 +5,7 @@ import { twoParamTrialLimit } from "./twoParamProblem";
 import { twoParamConstraintPresets, type TwoParamConstraintPreset } from "./twoParamConstraints";
 import { isBandwidthRule } from "./model/tpe/bandwidth";
 import type { DensityMode } from "./model/tpe/types";
+import { stageFromSlug, stageSlug } from "./labStages";
 import { cmaEsPopulationSizeRange, cmaEsSigma0Range, cmaEsX0Range, matchesOptunaCmaEsPreset, optunaCmaEsPreset, twoParamCmaEsDefaults, type TwoParamCmaEsSettings, type TwoParamSampler } from "./twoParamCmaEs";
 import {
   applyOptunaPreset, bandwidthRange, candidateCounts, constrainSettings, gammaRange, matchesOptunaPreset, priorWeights, startupTrialCounts, weightOptions, type ModelSettings,
@@ -26,7 +27,9 @@ export type SharedSearch<Preset extends string> = {
   settings: Required<Omit<ModelSettings, "infeasibleFilling">> & Pick<ModelSettings, "infeasibleFilling">;
 };
 
-export type Route = { page: Page; share: URLSearchParams | null };
+export type Route =
+  | { page: "lab"; share: null; labStage?: number }
+  | { page: Exclude<Page, "lab">; share: URLSearchParams | null };
 
 export function readRoute(hash: string): Route {
   const separator = hash.indexOf("?");
@@ -35,7 +38,16 @@ export function readRoute(hash: string): Route {
   if (path === playShareHashes["play-2d"] || path === playShareHashes["play-3d"]) {
     return { page: path === playShareHashes["play-2d"] ? "play-2d" : "play-3d", share: params };
   }
-  return { page: path === "#lab" ? "lab" : path === "#about" ? "about" : "play-2d", share: null };
+  if (path === "#lab") {
+    const labStage = stageFromSlug(params?.get("stage"));
+    return labStage === null ? { page: "lab", share: null } : { page: "lab", share: null, labStage };
+  }
+  return { page: path === "#about" ? "about" : "play-2d", share: null };
+}
+
+export function labHashForStage(stage: number): string {
+  const slug = stageSlug(stage);
+  return stage !== 0 && slug ? `#lab?stage=${slug}` : "#lab";
 }
 
 export function createShareUrl(documentUrl: string, experiment: ShareExperiment, seed: number) {
