@@ -31,6 +31,18 @@ it("server-renders a Density deep link with all seven stage buttons", () => {
   expect(rail.match(/data-complete="true"/g)).toHaveLength(3);
 });
 
+it.each([4, 5])("server-renders all ten observation targets as strummable in stage %i", (initialStage) => {
+  const html = renderToStaticMarkup(<StepExplanation initialStage={initialStage} />);
+  expect(html.match(/class="journey-observation-control" data-strummable="true"[^>]*role="button"/g)).toHaveLength(10);
+});
+
+it("keeps the Split grid and observations outside the strum gesture targets", () => {
+  const html = renderToStaticMarkup(<StepExplanation initialStage={2} />);
+  expect(html).toContain('class="journey-split-target"');
+  expect(html).not.toContain("data-strummable");
+  expect(html).not.toContain("journey-split-preview-line");
+});
+
 it("offers a button to replay the Lab tutorial", () => {
   const html = renderToStaticMarkup(<LabTutorialButton onReplay={() => {}} />);
   expect(html).toMatch(/<button[^>]*aria-label="Replay the Lab tutorial"[^>]*title="Replay the Lab tutorial"[^>]*>.*?<span>Tutorial<\/span><\/button>/s);

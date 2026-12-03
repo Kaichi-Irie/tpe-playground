@@ -1,6 +1,6 @@
 import { alphaGestureHandlers } from "./alphaGesture";
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useEffectEvent, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
 import { acquisitionPlot, completeInitialInputs, buildExplanation, exampleFor, explanationCandidateLimit, explanationDefaults, explanationGrid, fixedExample, kernelContribution, evaluateExplanation, splitAtThreshold, fractionForCount, type ExplanationExample, type ExplanationSettings } from "./explanation";
@@ -11,6 +11,8 @@ import LabIntro from "./LabIntro";
 import LabStepper from "./LabStepper";
 import { splitTrials, type Trial } from "./oneParamTpe";
 import { LabAudio } from "./labAudio";
+import { computeSplitPreview, didSplitPreviewChange, type SplitPreview } from "./labSplitPreview";
+import { createStrumState, startStrum, stepStrum, endStrum, type StrumDot, type StrumState } from "./labStrum";
 import LabSoundControls from "./LabSoundControls";
 import { densityPriorLabelOffset, labBottomInset, labLayout } from "./labLayout";
 import { journeyStops, labStageNames, prerequisitesFor, stepperStops } from "./labStages";
@@ -186,6 +188,10 @@ export default function StepExplanation({
   const [inputX, setInputX] = useState(0);
   const [initialComplete, setInitialComplete] = useState(startingPrerequisites.completeInitial);
   const [splitConfirmed, setSplitConfirmed] = useState(startingPrerequisites.confirmSplit);
+  const [splitPreview, setSplitPreview] = useState<SplitPreview | null>(null);
+  const splitPreviewRef = useRef<SplitPreview | null>(null);
+  const strumRef = useRef<StrumState>(createStrumState());
+  const [strummedDot, setStrummedDot] = useState<{ id: number; key: number } | null>(null);
   const [placed, setPlaced] = useState<number[]>([]);
   const [allKernels, setAllKernels] = useState(startingPrerequisites.revealAllKernels);
   // Preserve the sampled prefix when M temporarily hides some candidates.
@@ -256,9 +262,25 @@ export default function StepExplanation({
   const sx = (x: number) => left + (x + 5) / 10 * (right - left);
   const sy = (y: number) => bottom - y / 8 * (bottom - 35);
   const animating = Math.abs(p - stage) > 0.001;
+  const splitTarget = !intro && ((stage === 1 && initialComplete) || stage === 2);
+  const strummable = !intro && !animating && (stage === 4 || stage === 5);
+  useEffect(() => {
+    if (!splitTarget || animating) clearSplitPreview();
+  }, [splitTarget, animating]);
+  useEffect(() => {
+    strumRef.current = createStrumState();
+    setStrummedDot(null);
+  }, [stage, strummable]);
   const lessonExample = useMemo(() => ({ ...presetExample, trials: history }), [presetExample, history]);
   const data = useMemo(() => buildExplanation(lessonExample, settings), [lessonExample, settings]);
   const goodIds = new Set(data.partition.good.map((t) => t.trialId));
+  const strumDots: StrumDot[] = strummable ? history.map((trial) => ({
+    id: trial.id, x: sx(trial.x), y: goodIds.has(trial.id) ? goodBase : badBase,
+  })) : [];
+  const previewY = splitPreview === null ? 0 : sy(splitPreview.threshold);
+  const previewLabel = splitPreview === null ? "" : `Good ${splitPreview.goodCount} · Bad ${splitPreview.badCount}`;
+  const previewPillWidth = (16 + 6.5 * previewLabel.length) * ui;
+  const previewPillY = Math.max(48, Math.min(bottom - 18, previewY));
   const nextTrial = useMemo(() => evaluateExplanation(lessonExample, settings), [lessonExample, settings]);
   const visibleDrawn = Math.min(drawn, settings.candidates);
   const activeIndex = inspected !== null && inspected < data.candidates.length ? inspected : acquisitionRevealed ? data.selectedIndex : null;
@@ -440,6 +462,7 @@ export default function StepExplanation({
     applySplit((bottom - point.y) / (bottom - 35) * 8);
   }
   function confirmSplit(goodCount = data.partition.good.length) {
+    clearSplitPreview();
     setSplitConfirmed(true);
     preserveGuideFocus();
     setFocused(null);
@@ -460,6 +483,28 @@ export default function StepExplanation({
     const distance = (trial: typeof history[number]) => Math.hypot(point.x - sx(trial.x), point.y - sy(trial.y));
     const nearest = history.reduce((best, trial) => distance(trial) < distance(best) ? trial : best);
     setFocused(distance(nearest) <= 14 * screenScale ? nearest.id : null);
+    return point;
+  }
+  function clearSplitPreview() {
+    splitPreviewRef.current = null;
+    setSplitPreview(null);
+  }
+  function previewSplitPoint(event: PointerEvent<SVGGElement>) {
+    const point = inspectSplitPoint(event.clientX, event.clientY);
+    if (!point || animating || (event.pointerType === "touch" && event.buttons === 0)) return;
+    if (point.x < left || point.x > right || point.y < 35 || point.y > bottom) {
+      clearSplitPreview();
+      return;
+    }
+    const next = computeSplitPreview(history, (bottom - point.y) / (bottom - 35) * 8);
+    const previous = splitPreviewRef.current;
+    const changed = didSplitPreviewChange(previous, next);
+    if (next && changed) {
+      audio.play("splitHover", previous ? next.goodCount - previous.goodCount : 0);
+    }
+    if (!changed && next?.threshold === previous?.threshold && next?.badCount === previous?.badCount) return;
+    splitPreviewRef.current = next;
+    setSplitPreview(next);
   }
   function chooseInput(x: number) {
     if (intro || stage !== 1 || initialComplete || chosen.length >= 3) return;
@@ -471,16 +516,25 @@ export default function StepExplanation({
     setHistory(completeInitialInputs(inputs, preset));
     setFocused(inputs.length);
   }
-  function pickKernel(clientX: number, clientY: number) {
-    if (animating) return;
-    const point = clientToPlot(canvas.ref.current, clientX, clientY);
+  function strumAt(event: PointerEvent<SVGElement>) {
+    if (!strummable || strumRef.current.pointerId !== event.pointerId) return;
+    const point = clientToPlot(canvas.ref.current, event.clientX, event.clientY);
     if (!point) return;
-    // Touch targets can overlap on a narrow screen. Resolve to the nearest dot.
-    const nearest = history.reduce((best, trial) => {
-      const distance = (entry: typeof trial) => Math.hypot(point.x - sx(entry.x), point.y - (goodIds.has(entry.id) ? goodBase : badBase));
-      return distance(trial) < distance(best) ? trial : best;
-    });
-    placeKernel(nearest.id);
+    const { state, triggeredId } = stepStrum(strumRef.current, event.pointerId, point, strumDots, 24 * screenScale);
+    strumRef.current = state;
+    if (triggeredId === null) return;
+    placeKernel(triggeredId);
+    setStrummedDot((current) => ({ id: triggeredId, key: (current?.key ?? 0) + 1 }));
+  }
+  function beginKernelStrum(event: PointerEvent<SVGGElement>) {
+    if (!strummable || event.button !== 0 || strumRef.current.pointerId !== null) return;
+    event.preventDefault();
+    strumRef.current = startStrum(strumRef.current, event.pointerId);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    strumAt(event);
+  }
+  function finishKernelStrum(event: PointerEvent<SVGSVGElement>) {
+    strumRef.current = endStrum(strumRef.current, event.pointerId);
   }
   function placeKernel(id: number) {
     setFocused(id);
@@ -488,7 +542,7 @@ export default function StepExplanation({
     audio.play("kernel", history.find((trial) => trial.id === id)?.x);
     if (stage === 4 && !allKernels && !placed.includes(id)) {
       if (placed.length === 2) preserveGuideFocus();
-      setPlaced((current) => [...current, id]);
+      setPlaced((current) => current.includes(id) ? current : [...current, id]);
     }
   }
   function enterStage(nextStage: number) {
@@ -669,11 +723,19 @@ export default function StepExplanation({
     const label = observationLabels.get(trial.id);
     const guided = guidedTrial === trial.id;
     return <g key={trial.id} data-observation={trial.id} aria-hidden={observed === 0} style={{ ...pointStyle(x, y - base, color, observed === 0 ? 0 : !guided && focused !== null && focused !== trial.id ? 0.3 : 1), pointerEvents: observed === 0 ? "none" : undefined }}>
-      <g className="journey-observation-control" data-guide-target={guided || undefined} aria-describedby={guided ? labHintElementId : undefined} tabIndex={observed === 0 ? -1 : 0} role="button" aria-label={`Observation at x ${trial.x.toFixed(1)}${p >= 1 ? `, f(x) ${trial.y.toFixed(1)}` : ""}`} onMouseEnter={() => setFocused(trial.id)} onMouseLeave={() => setFocused(null)} onFocus={() => setFocused(trial.id)} onBlur={() => setFocused(null)} onClick={(event) => kernelPicking && event.detail !== 0 ? pickKernel(event.clientX, event.clientY) : placeKernel(trial.id)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); placeKernel(trial.id); } }}>
-        {kernelPicking && <circle className="journey-observation-hit" r={22 * screenScale} />}
+      <g className="journey-observation-control" data-strummable={strummable || undefined}
+        data-guide-target={guided || undefined} aria-describedby={guided ? labHintElementId : undefined}
+        tabIndex={observed === 0 ? -1 : 0} role="button" aria-label={`Observation at x ${trial.x.toFixed(1)}${p >= 1 ? `, f(x) ${trial.y.toFixed(1)}` : ""}`}
+        onMouseEnter={() => setFocused(trial.id)} onMouseLeave={() => setFocused(null)} onFocus={() => setFocused(trial.id)} onBlur={() => setFocused(null)}
+        onPointerDown={strummable ? beginKernelStrum : undefined}
+        onClick={(event) => { if (animating) return; if (!strummable || event.detail === 0) placeKernel(trial.id); }}
+        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); placeKernel(trial.id); } }}>
+        {(kernelPicking || strummable) && <circle className="journey-observation-hit" r={22 * screenScale} />}
         <circle r={visibleRadius} className="journey-observation" />
         <title>{p < 1 ? `x = ${trial.x.toFixed(1)}` : `x = ${trial.x.toFixed(1)}, f(x) = ${trial.y.toFixed(1)}`}</title>
       </g>
+      {strummable && strummedDot?.id === trial.id && <circle key={strummedDot.key} className="journey-strum-ripple"
+        r={visibleRadius} pointerEvents="none" aria-hidden="true" />}
       {label && <text className="journey-point-index" x={label.dx} y={label.dy} textAnchor={label.dx < 0 ? "end" : undefined}>{trial.id}</text>}
       {guided && <circle className="journey-guide-ring" r={visibleRadius + 6 * screenScale} aria-hidden="true" />}
       {((p < 1 && observed > 0 && observed < 1) || (stage === 1 && focused === trial.id)) && <g className="journey-query-result">
@@ -743,11 +805,13 @@ export default function StepExplanation({
       {soundState === "error" && <p className="lab-sound-prompt-error" role="alert">Sound unavailable. Try again.</p>}
     </div>}
     <svg ref={canvas.ref} onPointerMove={(event) => {
+      strumAt(event);
       if (intro || stage !== 1 || initialComplete) return;
       const point = clientToPlot(event.currentTarget, event.clientX, event.clientY);
       if (!point) return;
       setInputX(Math.round(Math.max(-5, Math.min(5, (point.x - left) / (right - left) * 10 - 5)) * 10) / 10);
-    }} onClick={(event) => {
+    }} onPointerUp={finishKernelStrum} onPointerCancel={finishKernelStrum} onLostPointerCapture={finishKernelStrum}
+      onPointerLeave={finishKernelStrum} onClick={(event) => {
       if (event.defaultPrevented || (event.target as Element).closest("[role=button], button, a, input, select, textarea")) return;
       if (animating) { jump(stage); return; }
       if (stage !== 1 || intro || initialComplete) return;
@@ -946,12 +1010,23 @@ export default function StepExplanation({
         <circle cx={sx(shownObservation.x)} cy={bottom} r="4" />
         <text x={Math.max(50 * ui, Math.min(W - 50 * ui, sx(shownObservation.x)))} y={bottom + 27 * ui} textAnchor="middle">x<tspan baselineShift="sub" fontSize="65%">{shownObservation.id}</tspan> = {shownObservation.x.toFixed(1)}</text>
       </g>}
-      {!intro && ((stage === 1 && initialComplete) || stage === 2) && <g className="journey-split-target" role="button" tabIndex={0}
+      {splitTarget && splitPreview && !animating && <g pointerEvents="none" aria-hidden="true">
+        <line className="journey-split-preview-line" x1={left} x2={right} y1={previewY} y2={previewY} pointerEvents="none" />
+        <g className="journey-split-preview-pill" transform={`translate(${right - 4 * ui}, ${previewPillY})`}>
+          <rect x={-previewPillWidth} y={-10 * ui} width={previewPillWidth} height={20 * ui} rx={10 * ui} />
+          <text x={-previewPillWidth / 2} y={3.5 * ui} textAnchor="middle">{previewLabel}</text>
+        </g>
+      </g>}
+      {splitTarget && <g className="journey-split-target" role="button" tabIndex={0}
         data-guide-target={activeTask === "split" || undefined} aria-describedby={activeTask === "split" ? labHintElementId : undefined}
         aria-label="Split the observations here. Use up and down arrows to adjust the split, then Enter."
-        onPointerDown={(event) => event.preventDefault()}
-        onPointerMove={(event) => inspectSplitPoint(event.clientX, event.clientY)}
-        onPointerLeave={() => setFocused(null)}
+        onPointerDown={(event) => {
+          event.preventDefault();
+          if (event.pointerType === "touch") previewSplitPoint(event);
+        }}
+        onPointerMove={previewSplitPoint}
+        onPointerLeave={() => { setFocused(null); clearSplitPreview(); }}
+        onPointerCancel={() => { setFocused(null); clearSplitPreview(); }}
         onClick={(event) => {
           if (animating) return;
           if (event.detail === 0) confirmSplit();

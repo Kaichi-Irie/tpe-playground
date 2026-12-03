@@ -684,4 +684,40 @@
 
 /* === lab-section: tactile === */
 
+.journey-split-preview-line {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  opacity: .65;
+  vector-effect: non-scaling-stroke;
+}
+.journey-split-preview-pill rect {
+  fill: var(--surface);
+  stroke: var(--accent);
+  vector-effect: non-scaling-stroke;
+}
+.journey-canvas .journey-split-preview-pill text {
+  fill: var(--text);
+  font-size: calc(11 * var(--chart-px));
+  font-weight: 600;
+}
+.journey-observation-control[data-strummable],
+.journey-observation-control[data-strummable] circle { touch-action: none; }
+.journey-strum-ripple {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  vector-effect: non-scaling-stroke;
+  animation: journey-strum-ripple 480ms cubic-bezier(.2, .9, .35, 1.25) both;
+}
+@keyframes journey-strum-ripple {
+  from { transform: scale(.9); opacity: 1; }
+  to { transform: scale(2.5); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .journey-strum-ripple { display: none; animation: none; }
+}
+
 /* === lab-section: hud === */
