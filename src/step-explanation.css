@@ -4,7 +4,7 @@
 .journey-math .katex-display { margin: 0; overflow-x: auto; overflow-y: hidden; padding: 6px 4px; }
 .journey-good { color: var(--good); }
 .journey-bad { color: var(--bad); }
-.journey-prior { color: var(--acquisition); }
+.journey-prior, .journey-ratio { color: var(--acquisition); }
 .journey-accent { color: var(--accent); }
 .journey-canvas { display: block; width: 100%; flex: 1 1 0; height: 0; min-height: 260px; overflow: hidden; }
 .journey-canvas text { font-size: calc(13 * var(--chart-px)); }
@@ -31,6 +31,10 @@
 .journey-controls { flex: 0 0 100px; padding: 4px 20px 0; }
 .journey-controls fieldset { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 32px; flex-wrap: wrap; border: 0; padding: 0; margin: 0; min-height: 44px; }
 .journey-controls fieldset:disabled { opacity: .45; }
+.journey-canvas, .journey-heading, .journey-controls label {
+  -webkit-user-select: none;
+  user-select: none;
+}
 .journey-range { display: flex; align-items: center; gap: 16px; font-size: var(--type-sm); color: var(--muted); }
 .journey-range > span { white-space: nowrap; }
 .journey-range i { font-family: KaTeX_Math, serif; font-size: var(--type-lg); color: var(--accent); margin-left: 6px; }
@@ -375,7 +379,6 @@
   .journey-started .journey-algorithm:not(.journey-algorithm-minimized) > span { display: block; padding-right: 16px; }
   .journey .journey-heading { padding-bottom: 2px; }
   .journey .journey-message { margin: 4px 0; }
-  .journey .journey-controls fieldset:has(.journey-weight) { gap: 0 8px; }
   .journey-info .help-content { width: 100%; }
   .journey .journey-task { min-height: 0; padding: 4px 10px; }
   .journey .journey-task:has(.journey-die), .journey .journey-task:has(.journey-first-roll) { min-height: 69px; }
@@ -534,22 +537,26 @@
 .journey-started .journey-heading-main { padding-inline: 0; }
 
 .lab-sound-prompt {
-  align-self: center;
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  z-index: 1;
+  max-inline-size: calc(100% - 16px);
   display: flex;
-  flex: 0 0 auto;
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 6px 16px;
-  margin: 8px 8px 4px;
-  padding: 8px 12px;
+  gap: 4px 10px;
+  padding: 4px 8px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 16px;
   background: var(--surface);
-  font-size: var(--type-md);
+  box-shadow: 0 4px 12px var(--shadow);
+  font-size: var(--type-sm);
 }
 .lab-sound-prompt p { margin: 0; font-size: inherit; }
 .lab-sound-prompt-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.journey .lab-sound-prompt .journey-action { padding-inline: 10px; font-size: inherit; }
 .lab-sound-prompt .lab-enable-sound { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
 .lab-sound-prompt-error { flex-basis: 100%; text-align: center; }
 
@@ -579,17 +586,25 @@
   .journey [data-heading-stage="2"] .journey-math { font-size: clamp(0.8125rem, 3.8vw, var(--type-math)); }
   .journey :is([data-heading-stage="4"], [data-heading-stage="7"]) .katex-display { padding-block: 2px; }
   .journey[data-stage="5"] .journey-controls { padding-inline: 12px; }
-  .journey[data-stage="5"] .journey-range {
-    flex: 1 1 132px;
-    max-inline-size: 240px;
-    grid-template-columns: auto minmax(48px, 1fr) 30px;
-    gap: 6px;
+  .journey[data-stage="5"] .journey-controls fieldset {
+    display: grid;
+    grid-template-columns: minmax(84px, auto) minmax(0, 1fr) 32px;
+    gap: 0 8px;
+    max-inline-size: 420px;
+    margin-inline: auto;
   }
-  .journey .journey-weight { gap: 4px; }
-  .journey .journey-weight select { max-inline-size: 116px; }
+  .journey[data-stage="5"] .journey-range {
+    grid-column: span 3;
+    grid-template-columns: subgrid;
+  }
+  .journey[data-stage="5"] .journey-weight {
+    display: grid;
+    grid-column: span 2;
+    grid-template-columns: subgrid;
+  }
+  .journey[data-stage="5"] .journey-weight select { min-height: 44px; }
   .journey .journey-controls fieldset:empty { display: none; }
   .lab-curve-caption { min-height: 0; }
-  .lab-sound-prompt { margin: 4px 8px 0; padding: 4px 8px; gap: 4px 12px; }
   /* The Observe task and navigation also make room for the bottom coachmark. */
   .journey[data-stage="1"] .journey-task { min-block-size: 36px; }
 }

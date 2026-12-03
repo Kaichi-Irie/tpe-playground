@@ -86,13 +86,26 @@ it("keeps the wide kernel formula on one line and uses an inline exponent on pho
   expect(kernelFormulaCompact).not.toContain(String.raw`\exp`);
 });
 
-it("labels the transformed acquisition curve with its formula", () => {
+it("updates candidate coordinates without a transform transition", () => {
+  const html = renderToStaticMarkup(<StepExplanation />);
+  const candidateStyles = [...html.matchAll(/data-candidate="\d+" style="([^"]+)"/g)];
+  expect(candidateStyles.length).toBeGreaterThan(0);
+  for (const [, style] of candidateStyles) {
+    expect(style).toContain("transform:translate(");
+    expect(style).toContain("transition:color 350ms ease, opacity 200ms ease");
+  }
+});
+
+it.each([
+  [false, "Acquisition r(x)"],
+  [true, "Acquisition · log(1 + ℓ/g)"],
+])("labels the acquisition curve (logarithmic: %s)", (logarithmic, title) => {
   const acquisitionPlot = vi.spyOn(explanation, "acquisitionPlot").mockImplementationOnce(
-    (ratios, scores) => ({ logarithmic: true, curve: ratios.map(() => 0), candidates: scores.map(() => 0) }),
+    (ratios, scores) => ({ logarithmic, curve: ratios.map(() => 0), candidates: scores.map(() => 0) }),
   );
   try {
     const html = renderToStaticMarkup(<StepExplanation />);
-    expect(html).toMatch(/class="journey-acquisition-title"[^>]*>Acquisition · log\(1 \+ ℓ\/g\)<\/text>/);
+    expect(html.match(/class="journey-acquisition-title"[^>]*>([^<]+)<\/text>/)?.[1]).toBe(title);
   } finally {
     acquisitionPlot.mockRestore();
   }
