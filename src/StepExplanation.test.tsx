@@ -9,6 +9,7 @@ it("opens with an experiment and keeps the lesson hidden until requested", () =>
   expect(html).toContain("Simulated Python terminal");
   expect(html).toContain("Command: python tpe.py");
   expect(html).toContain('>Skip</button>');
+  expect(html).toContain('>Explore →</button>');
   expect(html).not.toContain("Skip to the decision");
   expect(html).toContain("0 completed observations");
   expect(html).toMatch(/<section hidden=""[^>]*aria-label="Interactive TPE walkthrough"/);
