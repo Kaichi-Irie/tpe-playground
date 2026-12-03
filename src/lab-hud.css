@@ -1,34 +1,14 @@
-.lab-top-strip {
-  -webkit-user-select: none;
-  user-select: none;
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 10px;
-  padding: 4px 10px 2px;
-}
-
-.lab-top-strip .lab-progress-hud {
-  padding: 0;
-  min-height: 32px;
-}
-
 .lab-progress-hud {
-  position: relative;
   display: flex;
   flex: none;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 4px 8px;
-  min-height: 36px;
-  padding: 3px 10px;
+  gap: 6px;
+  white-space: nowrap;
   font-size: var(--type-xs);
   font-variant-numeric: tabular-nums;
 }
 
-.lab-progress-round,
 .lab-missions-trigger,
 .lab-mission-toast,
 .lab-new-best-badge {
@@ -40,7 +20,6 @@
 }
 
 .lab-progress-round {
-  background: var(--surface-muted);
   color: var(--muted);
 }
 
@@ -49,12 +28,18 @@
   white-space: nowrap;
 }
 
+.lab-missions-progress {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+
 .lab-progress-meter {
-  inline-size: clamp(20px, 6vw, 72px);
+  margin-block: 4px 10px;
   block-size: 5px;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--surface-muted);
+  background: var(--border);
 }
 
 .lab-progress-meter > span {
@@ -65,6 +50,7 @@
 }
 
 .lab-missions-trigger {
+  min-height: 30px;
   background: var(--surface);
   color: var(--text);
   font: inherit;
@@ -82,8 +68,14 @@
 }
 
 .lab-mission-status {
-  margin-inline-start: auto;
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 10px;
+  z-index: 8;
+  pointer-events: none;
 }
+
+.lab-mission-toast { box-shadow: 0 4px 12px var(--shadow); }
 
 .lab-mission-toast,
 .lab-new-best-badge {
@@ -93,10 +85,11 @@
 }
 
 .lab-missions-panel {
-  inset: calc(var(--app-header-height, 56px) + 36px) 10px auto auto;
+  inset: calc(var(--app-header-height, 56px) + var(--lab-stage-bar-height, 44px)) 10px auto auto;
   box-sizing: border-box;
   max-inline-size: calc(100vw - 20px);
   max-block-size: min(65dvh, 360px);
+  white-space: normal;
   margin: 0;
   padding: 10px 14px;
   overflow: auto;
@@ -147,6 +140,13 @@
 }
 
 .lab-new-best {
+  position: absolute;
+  z-index: 4;
+  inset-block-start: 6px;
+  inset-inline: 0;
+  width: fit-content;
+  margin-inline: auto;
+  pointer-events: none;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -191,22 +191,15 @@
   70% { r: 23px; opacity: .4; }
 }
 
-@media (max-width: 480px) {
-  .lab-missions-trigger {
-    margin-inline-start: auto;
-  }
-
-  .lab-mission-status {
+.lab-round-short, .lab-best-short { display: none; }
+@media (max-width: 640px) {
+  .lab-round-short, .lab-best-short { display: inline; }
+  .lab-round-long, .lab-best-long {
     position: absolute;
-    inset-block-start: calc(100% + 2px);
-    inset-inline-end: 8px;
-    z-index: 5;
-    margin-inline-start: 0;
-    pointer-events: none;
-  }
-
-  .lab-mission-toast {
-    box-shadow: 0 4px 12px var(--shadow);
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
   }
 }
 

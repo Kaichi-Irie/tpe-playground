@@ -2,9 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import StepExplanation, { JourneyMath, LabTutorialButton, Range, kernelFormula, kernelFormulaCompact } from "./StepExplanation";
 import LabChooseChallenge from "./LabChooseChallenge";
-import { createPredictionState, skipPrediction } from "./labPrediction";
+import { createPredictionState, skipPrediction, submitPrediction } from "./labPrediction";
 import LabHintBubble, { labHintElementId } from "./LabHintBubble";
 import * as hints from "./labHints";
+import * as stages from "./labStages";
 import * as explanation from "./explanation";
 
 it("opens with an experiment and keeps the lesson hidden until requested", () => {
@@ -55,13 +56,33 @@ it("renders the Lab preview with a narrow objective example", () => {
 
 it("server-renders the Choose challenge without exposing the winner or any scores", () => {
   const html = renderToStaticMarkup(<StepExplanation initialStage={7} />);
-  expect(html).toContain("Tap the candidate zⱼ you think wins based on ℓ(x) and g(x)");
+  expect(html).toContain("Tap a candidate to predict");
   expect(html).toContain(">Reveal r(x)</button>");
   expect(html).toContain('aria-label="Candidate z1 at x ');
   expect(html).not.toMatch(/journey-winner-halo|data-ratio-curve|, selected|, acquisition|journey-next-input|journey-inspection-probe/);
 });
 
-it("reserves Sample telemetry and hides acquisition even when the batch was revealed", () => {
+it.each([true, false])("renders the revealed Choose result and Help comparison (hit: %s)", (hit) => {
+  const winner = { index: 2, x: 1.5, l: 0.4, g: 0.2, ratio: 2, rank: 1, isWinner: true };
+  const guess = hit ? winner : { index: 0, x: -1, l: 0.3, g: 0.2, ratio: 1.5, rank: 2, isWinner: false };
+  const html = renderToStaticMarkup(
+    <LabChooseChallenge stage={7} prediction={submitPrediction(createPredictionState(), guess.index, winner.index)}
+      winner={winner} guess={guess} inspected={undefined} onReveal={() => {}} />,
+  );
+  const summary = html.match(/class="lab-choose-summary" role="status">.*?<\/div>/)?.[0];
+  expect(summary).toContain(hit ? "Exact hit · Streak 1" : "Ranked #2");
+  expect(summary).toContain(hit ? "Pick z<sub>3</sub> (r=2.00)" : "Pick z<sub>1</sub> (r=1.50)");
+  expect(summary).toContain("Winner z<sub>3</sub> (r=2.00)");
+  expect(html).toContain('aria-label="About the prediction result"');
+  const comparison = html.match(/role="tooltip".*?<\/div>/)?.[0];
+  expect(comparison).toContain(hit ? "Your pick had the highest ℓ/g ratio." : "beat it with a higher ℓ/g ratio and higher ℓ(x).");
+  expect(comparison).toContain(hit ? "Your pick z<sub>3</sub>" : "Your pick z<sub>1</sub>");
+  expect(comparison).toContain("Winner z<sub>3</sub>");
+  expect(comparison).toContain(hit ? "r = ℓ/g = 2.00" : "r = ℓ/g = 1.50");
+  expect(comparison).toContain("r = ℓ/g = 2.00");
+});
+
+it("renders Sample telemetry as an overlay and hides acquisition even when the batch was revealed", () => {
   const winner = { index: 2, x: 1.5, l: 0.4, g: 0.2, ratio: 2, rank: 1, isWinner: true };
   const renderSample = (inspected?: typeof winner) => renderToStaticMarkup(
     <LabChooseChallenge stage={6} prediction={skipPrediction(createPredictionState())}
@@ -69,7 +90,7 @@ it("reserves Sample telemetry and hides acquisition even when the batch was reve
   );
   expect(renderSample()).toContain("Hover or tap a candidate to inspect ℓ(x) and g(x)");
   const html = renderSample(winner);
-  expect(html).toContain('data-sampling="true"');
+  expect(html).toContain('class="lab-choose lab-choose-overlay" data-sampling="true"');
   expect(html).toContain("x = 1.50");
   expect(html).toContain("ℓ(x) = 0.400");
   expect(html).toContain("g(x) = 0.200");
@@ -105,16 +126,44 @@ it("renders the active Lab guide between the plot and controls without a scrim",
   const guide = vi.spyOn(hints, "nextLabGuide").mockReturnValueOnce({ kind: "task", id: "observe" });
   try {
     const html = renderToStaticMarkup(<StepExplanation />);
-    expect(html).toMatch(/class="journey-plot".*class="journey-coach-dock"><div class="lab-guide lab-guide-dock".*>Skip tutorial<\/button>.*class="journey-controls"/s);
+    expect(html).toMatch(/class="journey-plot".*class="journey-coach-dock"><div class="lab-guide lab-guide-dock".*>Skip tutorial<\/button>.*class="lab-control-deck"/s);
     expect(html).not.toContain("lab-guide-scrim");
   } finally {
     guide.mockRestore();
   }
 });
 
+it("leaves the coach dock empty without an active guide", () => {
+  const html = renderToStaticMarkup(<StepExplanation initialStage={8} />);
+  expect(html).toContain('<div class="journey-coach-dock"></div>');
+});
+
+it("omits task content and fieldsets from the deck after Observe and on Evaluate", () => {
+  const prerequisites = vi.spyOn(stages, "prerequisitesFor").mockReturnValueOnce(stages.prerequisitesFor(2));
+  try {
+    const observed = renderToStaticMarkup(<StepExplanation initialStage={1} />);
+    expect(observed).toContain("Tap the grid to split");
+    expect(observed).toContain('<div class="lab-control-deck"></div>');
+    const evaluated = renderToStaticMarkup(<StepExplanation initialStage={8} />);
+    expect(evaluated).toContain('<div class="lab-control-deck"></div>');
+    expect(observed + evaluated).not.toContain("<fieldset");
+  } finally {
+    prerequisites.mockRestore();
+  }
+});
+
+it("keeps the Sample roll and candidate slider in the same control deck", () => {
+  const html = renderToStaticMarkup(<StepExplanation initialStage={6} />);
+  const deck = html.match(/class="lab-control-deck".*?(?=<nav)/s)?.[0] ?? "";
+  expect(deck).toContain("Roll the dice</button>");
+  expect(deck).toContain('type="range"');
+  expect(deck).toContain('aria-label="Resample candidates"');
+  expect(deck).not.toContain("Candidate telemetry");
+});
+
 it("links the slider to its name and renders its hint meaning as reference info", () => {
   const html = renderToStaticMarkup(<Range name="Good fraction" symbol="γ" hint="gamma" hinted infoDisabled={false} value={0.2} min={0.1} max={0.9} step={0.1} onChange={() => {}} />);
-  expect(html).toMatch(/<label for="([^"]+)">Good fraction <i>γ<\/i><\/label>.*<input[^>]*id="\1"[^>]*type="range"/);
+  expect(html).toMatch(/<label for="([^"]+)"><span class="lab-range-name">Good fraction<\/span> <i>γ<\/i><\/label>.*<input[^>]*id="\1"[^>]*type="range"/);
   expect(html).not.toMatch(/<input[^>]*aria-label/);
   expect(html).toContain(`aria-describedby="${labHintElementId}"`);
   expect(html).toMatch(/<button[^>]*aria-label="About Good fraction"[^>]*>ⓘ<\/button>/);
@@ -125,9 +174,27 @@ it("links the slider to its name and renders its hint meaning as reference info"
 it("typesets fractions and scripts as KaTeX with accessible MathML", () => {
   const html = renderToStaticMarkup(<JourneyMath tex={String.raw`x_{\mathrm{next}}=\underset{x_j}{\arg\max}\frac{\ell(x_j)}{g(x_j)}`} />);
   expect(html).toContain('class="katex"');
+  expect(html).toContain('class="katex-display"');
   expect(html).toContain("<math");
   expect(html).toContain("<mfrac>");
   expect(html).not.toContain("katex-error");
+});
+
+it.each([4, 5])("renders stage %i with inline math and a linked full formula popover", (stage) => {
+  const html = renderToStaticMarkup(<StepExplanation initialStage={stage} />);
+  expect(html.match(/class="lab-inline-formula".*?(?=<button)/s)?.[0]).not.toContain("katex-display");
+  const triggerId = html.match(/class="lab-formula-trigger"[^>]*aria-label="Show full formula" popoverTarget="([^"]+)"/)?.[1];
+  const popover = html.match(/<aside class="lab-formula-popover" id="([^"]+)" popover="auto"[^>]*>.*?<\/aside>/s);
+  expect(triggerId).toBeDefined();
+  expect(popover?.[1]).toBe(triggerId);
+  expect(popover?.[0]).toContain('class="katex-display"');
+  if (stage === 4) {
+    expect(popover?.[0]).toContain(kernelFormulaCompact);
+    expect(popover?.[0]).toContain("Zᵢ is the Gaussian mass on [−5, 5].");
+  } else {
+    expect(popover?.[0]).toContain(String.raw`p(x\mid\mathcal D_{\mathrm{Bad}})`);
+    expect(popover?.[0]).toContain(String.raw`p(x\mid\mathcal D_{\mathrm{Good}})`);
+  }
 });
 
 it.each([kernelFormula, kernelFormulaCompact])("typesets the kernel formula with highlighted bandwidth (%s)", (tex) => {
@@ -169,13 +236,13 @@ it.each([
   }
 });
 
-it("server-renders the progress HUD before the lesson heading", () => {
+it("keeps progress in the stage bar and places the meter inside Missions", () => {
   const html = renderToStaticMarkup(<StepExplanation initialStage={6} />);
-  expect(html).toMatch(/class="lab-progress-hud".*class="journey-heading"/s);
+  expect(html).toMatch(/class="lab-stage-bar".*class="journey-heading".*class="lab-progress-hud"/s);
   expect(html).toContain("Round 1");
   expect(html).toMatch(/Best y = \d\.\d{2}/);
   expect(html).toContain("Missions 0/4");
-  expect(html).toMatch(/role="progressbar"[^>]*aria-valuemin="0" aria-valuemax="100" aria-valuenow="\d+"/);
+  expect(html).toMatch(/class="lab-missions-panel"[^>]*>.*role="progressbar"[^>]*aria-valuemin="0" aria-valuemax="100" aria-valuenow="\d+"/s);
   expect(html).toContain('popover="auto" aria-label="Lab Missions"');
   for (const title of ["Sharpshooter", "Valley Finder", "Prior Explorer", "Candidate Scout"]) {
     expect(html).toContain(`<strong>${title}</strong>`);

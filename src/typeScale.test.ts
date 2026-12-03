@@ -21,10 +21,6 @@ const iconGlyphs = new Set([
 const responsiveExceptions = new Map([
   [".journey-code-first .journey-algorithm ol", "clamp(0.6875rem, 1.7vw, 1.3125rem)"],
   // These Lab formulas have width-specific limits, and coach hints have a 1rem floor.
-  ['.journey [data-heading-stage="1"] .journey-math', "clamp(0.8125rem, 3.65vw, var(--type-math))"],
-  ['.journey [data-heading-stage="2"] .journey-math', "clamp(0.8125rem, 3.8vw, var(--type-math))"],
-  ['.journey [data-heading-stage="4"] .journey-math', "clamp(0.8125rem, 3.65vw, var(--type-math))"],
-  ['.journey [data-heading-stage="5"] .journey-math', "clamp(0.8125rem, 3.65vw, var(--type-math))"],
   [".lab-hint", "max(1rem, var(--type-md))"],
 ]);
 
