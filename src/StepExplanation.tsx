@@ -910,7 +910,7 @@ export default function StepExplanation({
       </aside>
     </div><LabTutorialButton onReplay={resetHints} /><LabSoundControls enabled={soundState === "on"} pending={soundState === "pending"}
       error={soundState === "error" && !showSoundPrompt} onToggle={() => void toggleSound()} /></>, algorithmContainer) : null}
-    <div className="journey-plot" style={{ minHeight: minimumPlotHeight }}>
+    <div className="journey-plot" style={{ "--journey-plot-min-height": `${minimumPlotHeight}px` } as CSSProperties}>
     {showSoundPrompt && <div className="lab-sound-prompt" ref={soundPromptRef}>
       <p>Hear sound effects as you interact.</p>
       <div className="lab-sound-prompt-actions">

@@ -81,6 +81,8 @@
 /* === lab-section: coach-dock === */
 
 .lab-guide-dock {
+  -webkit-user-select: none;
+  user-select: none;
   position: static;
   z-index: auto;
   display: grid;

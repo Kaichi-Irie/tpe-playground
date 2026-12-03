@@ -1,4 +1,6 @@
 .lab-top-strip {
+  -webkit-user-select: none;
+  user-select: none;
   display: flex;
   flex: none;
   flex-wrap: wrap;

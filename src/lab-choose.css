@@ -1,4 +1,6 @@
 .lab-choose {
+  -webkit-user-select: none;
+  user-select: none;
   flex: 0 0 auto;
   display: grid;
   justify-items: center;
