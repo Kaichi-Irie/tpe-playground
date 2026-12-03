@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import StepExplanation, { JourneyMath, LabTutorialButton, Range, kernelFormula, kernelFormulaCompact } from "./StepExplanation";
 import LabChooseChallenge from "./LabChooseChallenge";
-import { createPredictionState, skipPrediction } from "./labPrediction";
+import { createPredictionState, skipPrediction, submitPrediction } from "./labPrediction";
 import LabHintBubble, { labHintElementId } from "./LabHintBubble";
 import * as hints from "./labHints";
 import * as stages from "./labStages";
@@ -60,6 +60,26 @@ it("server-renders the Choose challenge without exposing the winner or any score
   expect(html).toContain(">Reveal r(x)</button>");
   expect(html).toContain('aria-label="Candidate z1 at x ');
   expect(html).not.toMatch(/journey-winner-halo|data-ratio-curve|, selected|, acquisition|journey-next-input|journey-inspection-probe/);
+});
+
+it.each([true, false])("renders the revealed Choose result and Help comparison (hit: %s)", (hit) => {
+  const winner = { index: 2, x: 1.5, l: 0.4, g: 0.2, ratio: 2, rank: 1, isWinner: true };
+  const guess = hit ? winner : { index: 0, x: -1, l: 0.3, g: 0.2, ratio: 1.5, rank: 2, isWinner: false };
+  const html = renderToStaticMarkup(
+    <LabChooseChallenge stage={7} prediction={submitPrediction(createPredictionState(), guess.index, winner.index)}
+      winner={winner} guess={guess} inspected={undefined} onReveal={() => {}} />,
+  );
+  const summary = html.match(/class="lab-choose-summary" role="status">.*?<\/div>/)?.[0];
+  expect(summary).toContain(hit ? "Exact hit · Streak 1" : "Ranked #2");
+  expect(summary).toContain(hit ? "Pick z<sub>3</sub> (r=2.00)" : "Pick z<sub>1</sub> (r=1.50)");
+  expect(summary).toContain("Winner z<sub>3</sub> (r=2.00)");
+  expect(html).toContain('aria-label="About the prediction result"');
+  const comparison = html.match(/role="tooltip".*?<\/div>/)?.[0];
+  expect(comparison).toContain(hit ? "Your pick had the highest ℓ/g ratio." : "beat it with a higher ℓ/g ratio and higher ℓ(x).");
+  expect(comparison).toContain(hit ? "Your pick z<sub>3</sub>" : "Your pick z<sub>1</sub>");
+  expect(comparison).toContain("Winner z<sub>3</sub>");
+  expect(comparison).toContain(hit ? "r = ℓ/g = 2.00" : "r = ℓ/g = 1.50");
+  expect(comparison).toContain("r = ℓ/g = 2.00");
 });
 
 it("renders Sample telemetry as an overlay and hides acquisition even when the batch was revealed", () => {
@@ -169,7 +189,7 @@ it.each([4, 5])("renders stage %i with inline math and a linked full formula pop
   expect(popover?.[1]).toBe(triggerId);
   expect(popover?.[0]).toContain('class="katex-display"');
   if (stage === 4) {
-    expect(popover?.[0]).toContain(kernelFormula);
+    expect(popover?.[0]).toContain(kernelFormulaCompact);
     expect(popover?.[0]).toContain("Zᵢ is the Gaussian mass on [−5, 5].");
   } else {
     expect(popover?.[0]).toContain(String.raw`p(x\mid\mathcal D_{\mathrm{Bad}})`);

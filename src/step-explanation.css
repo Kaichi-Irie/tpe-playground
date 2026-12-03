@@ -103,7 +103,8 @@
 }
 
 .journey-coach-dock { flex: none; padding-inline: 8px; }
-.journey-coach-dock:empty, .lab-control-deck:empty { display: none; }
+.journey-coach-dock:empty { display: none; }
+.lab-control-deck:empty { border-top-color: transparent; }
 .lab-control-deck {
   position: relative;
   flex: none;
@@ -111,13 +112,11 @@
   justify-content: center;
   align-items: center;
   gap: 12px;
-  min-height: 42px;
+  min-height: 44px;
   padding: 0 10px;
   border-top: 1px solid var(--border);
   font-size: var(--type-sm);
 }
-.journey[data-stage="1"] .lab-control-deck { min-height: 40px; }
-.journey:is([data-stage="6"], [data-stage="7"]) .lab-control-deck { min-height: 46px; }
 .lab-control-deck fieldset {
   display: flex;
   justify-content: center;
@@ -277,6 +276,7 @@
   .lab-stage-bar .lab-objective-picker select { min-height: 30px; }
   .journey-plot { min-height: 180px; }
   .journey[data-stage] .lab-control-deck { min-height: 38px; }
+  .lab-control-deck:empty { display: none; }
   .lab-roll-controls :is(.journey-action, .journey-die) { min-height: 32px; }
 }
 
@@ -325,7 +325,6 @@
 .journey-next-input text { fill: currentColor; font-size: calc(20 * var(--chart-px)); font-family: KaTeX_Main, serif; paint-order: stroke; stroke: var(--background); stroke-width: 4px; }
 .journey-next-input line { stroke: currentColor; stroke-dasharray: 4 4; }
 .journey-next-input .journey-persistent-axis { stroke: var(--border); stroke-dasharray: none; }
-.journey-message { margin: 8px 12px 0; text-align: center; font-size: var(--type-md); color: var(--text); }
 .journey-truth { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 6; opacity: .5; }
 .journey-truth-label { fill: var(--muted); font-size: calc(12 * var(--chart-px)) !important; }
 .journey-canvas .journey-threshold-label { fill: var(--text); font-family: KaTeX_Main, serif; font-size: calc(20 * var(--chart-px)); }

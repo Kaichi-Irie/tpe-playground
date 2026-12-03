@@ -43,6 +43,7 @@ export interface LabGeometry {
   bottom: number;
   lane: number;
   minimumPlotHeight: number;
+  laneTitleOffset: number;
   curveHeight: number;
 }
 
@@ -263,7 +264,10 @@ export default function StepExplanation({
   const [algorithmOpen, setAlgorithmOpen] = useState(false);
   useEffect(() => { if (!visible) setAlgorithmOpen(false); }, [visible]);
   const [formulaOpen, setFormulaOpen] = useState(false);
-  useEffect(() => { setFormulaOpen(false); }, [visible, stage]);
+  useEffect(() => {
+    sectionRef.current?.querySelector<HTMLElement>(".lab-formula-popover:popover-open")?.hidePopover?.();
+    setFormulaOpen(false);
+  }, [visible, stage]);
   useEffect(() => { setSeenHints(loadSeenHints()); }, []);
   const { position: p, jump } = usePlayhead(stage, replay, intro);
   const [history, setHistory] = useState(() => [...presetExample.trials]);
@@ -285,8 +289,8 @@ export default function StepExplanation({
   const [focused, setFocused] = useState<number | null>(null);
   const [inspected, setInspected] = useState<number | null>(null);
   const canvas = usePlotSize();
-  const { width: W, height: H, bottom, lane, minimumPlotHeight, curveHeight: laneCurveHeight }: LabGeometry = labLayout(
-    canvas.width, canvas.height, labBottomInset(p, canvas.typeScale), { fitWidth: true },
+  const { width: W, height: H, bottom, lane, minimumPlotHeight, laneTitleOffset, curveHeight: laneCurveHeight }: LabGeometry = labLayout(
+    canvas.width, canvas.height, labBottomInset(p, canvas.typeScale), { fitWidth: true, typeScale: canvas.typeScale },
   );
   const left = 40, right = W - 32;
   const scoring = clamp((p - 5) / 0.25) * (1 - clamp(p - 7));
@@ -297,7 +301,6 @@ export default function StepExplanation({
   const screenScale = Math.max(1, W / canvas.width);
   // Text-coupled geometry (label offsets, pills) follows the fluid chart type size.
   const ui = screenScale * canvas.typeScale;
-  const laneTitleOffset = Math.min(lane - 32, Math.max(50, 26 + 22 * ui));
   const kernelPicking = !intro && stage === 4;
   const sx = (x: number) => left + (x + 5) / 10 * (right - left);
   const sy = (y: number) => bottom - y / 8 * (bottom - 35);
@@ -393,17 +396,18 @@ export default function StepExplanation({
     if (p < 4.65) return String.raw`\htmlClass{journey-formula-active}{${sum}w_i k_i(x)}`;
     return String.raw`${sum}w_i k_i(x)+\htmlClass{journey-prior}{w_0p_0(x)}`;
   };
-  const fullFormula = stage === 4 ? kernelFormula
+  const fullFormula = stage === 0 ? String.raw`\begin{gathered}\min_x y,\quad y=f(x)\\[4pt]f:\text{ black box}\end{gathered}`
+    : stage === 4 ? kernelFormulaCompact
     : stage === 5 ? String.raw`\begin{aligned}p(x\mid\mathcal D_{\mathrm{Bad}})&\approx ${badMath}(x)=${densityExpansion(String.raw`i\in\mathrm{Bad}`)}\\[6pt]p(x\mid\mathcal D_{\mathrm{Good}})&\approx ${goodMath}(x)=${densityExpansion(String.raw`i\in\mathrm{Good}`)}\end{aligned}`
     : stage === 7 ? String.raw`\begin{gathered}${acquisitionFormula}\\[6pt]${nextFormula}\end{gathered}`
     : undefined;
   const formulas = [
-    String.raw`\begin{gathered}\min_x y,\quad y=f(x)\\[4pt]f:\text{ black box}\end{gathered}`,
+    String.raw`\min_x y,\quad y=f(x)`,
     querying ? String.raw`x_{${querying.id}}=${querying.x.toFixed(1)},\qquad y_{${querying.id}}=f(x_{${querying.id}})${queryProgress > 0.65 ? `=${querying.y.toFixed(1)}` : ""}` : rounds > 0 ? String.raw`\mathcal D\leftarrow\mathcal D\cup\{(x_{\mathrm{next}},y_{\mathrm{next}})\}` : String.raw`y_i=f(x_i),\quad i=1,\ldots,${!intro && !initialComplete ? chosen.length + autoShown : history.length}`,
     String.raw`\htmlClass{journey-good}{\mathrm{Good}:\ y_i\leq y^*}\quad\htmlClass{journey-bad}{\mathrm{Bad}:\ y_i>y^*}`,
     "",
     normalKernel,
-    String.raw`${goodMath}(x),\,${badMath}(x)=${densityExpansion("i")}`,
+    String.raw`${goodMath}(x),\,${badMath}(x)=${densityExpansion(String.raw`i\in\mathrm{group}`)}`,
     String.raw`z_1,\ldots,z_M\sim ${goodMath}(x)`,
     String.raw`${inlineAcquisition},\quad x_{\mathrm{next}}=\arg\max_{z_j}\,${ratioMath}(z_j)`,
     p < 7.95 || !acquisitionRevealed ? String.raw`y_{\mathrm{next}}=f(x_{\mathrm{next}})` : String.raw`(x_{\mathrm{next}},y_{\mathrm{next}})=(${nextTrial.x.toFixed(1)},${nextTrial.y.toFixed(1)})`,

@@ -90,3 +90,7 @@
 @media (max-height: 500px) {
   .lab-choose-overlay { inset-block-start: 46px; }
 }
+
+@media (max-height: 500px), (min-width: 801px) and (max-height: 760px) {
+  .journey:has(.journey-coach-dock:not(:empty)) .lab-choose-overlay { inset-block-start: 52px; }
+}

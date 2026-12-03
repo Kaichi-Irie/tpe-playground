@@ -85,7 +85,7 @@
 }
 
 .lab-missions-panel {
-  inset: calc(var(--app-header-height, 56px) + 36px) 10px auto auto;
+  inset: calc(var(--app-header-height, 56px) + var(--lab-stage-bar-height, 44px)) 10px auto auto;
   box-sizing: border-box;
   max-inline-size: calc(100vw - 20px);
   max-block-size: min(65dvh, 360px);

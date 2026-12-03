@@ -18,7 +18,7 @@ export function labBottomInset(position: number, typeScale: number) {
 
 // Each scoring lane owns its title, curve, axis, and tick labels. Wide screens
 // use pixel-sized coordinates; narrow screens scale the minimum logical width.
-export function labLayout(measuredWidth: number, measuredHeight: number, bottomInset = 70, { fitWidth = false } = {}) {
+export function labLayout(measuredWidth: number, measuredHeight: number, bottomInset = 70, { fitWidth = false, typeScale = 1 } = {}) {
   // Short viewports need the same logical height for the lanes. Widen the
   // viewBox to match their aspect ratio so SVG scaling fills the plot.
   const widthForAspect = fitWidth && measuredHeight > 0 ? measuredWidth * minHeight / measuredHeight : 0;
@@ -28,5 +28,9 @@ export function labLayout(measuredWidth: number, measuredHeight: number, bottomI
   // Reserve physical pixels for axis labels, or the scoring x_next annotation.
   const bottom = height - bottomInset * width / Math.max(1, measuredWidth);
   const lane = bottom / 3;
-  return { width, height, minimumPlotHeight, bottom, lane, curveHeight: lane - 64 };
+  const screenScale = Math.max(1, width / Math.max(1, measuredWidth));
+  const ui = screenScale * Math.max(0.5, typeScale);
+  const laneTitleOffset = Math.min(lane - 32, Math.max(50, 26 + 22 * ui));
+  const curveHeight = Math.max(20, lane - Math.max(64, laneTitleOffset + 14));
+  return { width, height, minimumPlotHeight, bottom, lane, laneTitleOffset, curveHeight };
 }
