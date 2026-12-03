@@ -1,0 +1,128 @@
+.lab-choose {
+  flex: 0 0 auto;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: var(--type-sm);
+  line-height: 1.3;
+}
+
+.lab-choose-prompt,
+.lab-choose-comparison,
+.lab-choose-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 10px;
+}
+
+.lab-choose-prompt {
+  text-align: center;
+}
+
+.lab-choose-reveal,
+.lab-choose-badge,
+.lab-choose-readout,
+.lab-choose-delta {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 3px 10px;
+  background: var(--surface-muted);
+}
+
+.lab-choose-reveal {
+  min-height: 32px;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.lab-choose-reveal:hover,
+.lab-choose-reveal:focus-visible {
+  border-color: var(--acquisition);
+}
+
+.lab-choose-reveal:focus-visible {
+  outline: 2px solid var(--acquisition);
+  outline-offset: 2px;
+}
+
+.lab-choose-result {
+  display: grid;
+  gap: 5px;
+}
+
+.lab-choose-telemetry {
+  min-block-size: calc(1.3em + 8px);
+}
+
+.lab-choose-badge,
+.lab-choose-readout strong {
+  color: var(--text);
+}
+
+.lab-choose-readout,
+.lab-choose-delta {
+  font-variant-numeric: tabular-nums;
+}
+
+.lab-choose-readout sub {
+  line-height: 0;
+}
+
+.lab-choose-badge[data-hit="true"],
+.lab-choose-good {
+  color: var(--good);
+}
+
+.lab-choose-bad {
+  color: var(--bad);
+}
+
+.lab-choose-ratio {
+  color: var(--acquisition);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lab-choose-delta,
+  [data-choose-revealed] [data-ratio-curve],
+  [data-choose-revealed] .journey-next-input,
+  [data-choose-revealed] .journey-winner-halo {
+    animation: lab-choose-fade-in 360ms ease-out;
+  }
+
+  [data-choose-revealed] [data-candidate] {
+    animation: lab-choose-rise 360ms ease-out;
+  }
+}
+
+@keyframes lab-choose-fade-in {
+  from { opacity: 0; }
+}
+
+@keyframes lab-choose-rise {
+  from { translate: 0 var(--lab-choose-rise); }
+}
+
+.lab-choose[data-sampling] .lab-choose-telemetry {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: calc(2.6em + 12px);
+  text-align: center;
+}
+
+.lab-choose-delta {
+  position: absolute;
+  inset-block-end: 8px;
+  inset-inline-end: 10px;
+  max-inline-size: calc(100% - 20px);
+  z-index: 1;
+  color: var(--muted);
+  font-size: var(--type-sm);
+  pointer-events: none;
+}

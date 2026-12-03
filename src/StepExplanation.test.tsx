@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import StepExplanation, { JourneyMath, LabTutorialButton, Range, kernelFormula, kernelFormulaCompact } from "./StepExplanation";
+import LabChooseChallenge from "./LabChooseChallenge";
+import { createPredictionState, skipPrediction } from "./labPrediction";
 import LabHintBubble, { labHintElementId } from "./LabHintBubble";
 import * as hints from "./labHints";
 import * as explanation from "./explanation";
@@ -49,6 +51,29 @@ it("renders the Lab preview with a narrow objective example", () => {
   const html = renderToStaticMarkup(<StepExplanation example={explanation.exampleFor("narrow")} />);
   expect(html).toContain('aria-label="TPE experiment preview"');
   expect(html).toContain('<option value="narrow" selected="">Narrow global minimum</option>');
+});
+
+it("server-renders the Choose challenge without exposing the winner or any scores", () => {
+  const html = renderToStaticMarkup(<StepExplanation initialStage={7} />);
+  expect(html).toContain("Tap the candidate zⱼ you think wins based on ℓ(x) and g(x)");
+  expect(html).toContain(">Reveal r(x)</button>");
+  expect(html).toContain('aria-label="Candidate z1 at x ');
+  expect(html).not.toMatch(/journey-winner-halo|data-ratio-curve|, selected|, acquisition|journey-next-input|journey-inspection-probe/);
+});
+
+it("reserves Sample telemetry and hides acquisition even when the batch was revealed", () => {
+  const winner = { index: 2, x: 1.5, l: 0.4, g: 0.2, ratio: 2, rank: 1, isWinner: true };
+  const renderSample = (inspected?: typeof winner) => renderToStaticMarkup(
+    <LabChooseChallenge stage={6} prediction={skipPrediction(createPredictionState())}
+      winner={winner} guess={undefined} inspected={inspected} onReveal={() => {}} />,
+  );
+  expect(renderSample()).toContain("Hover or tap a candidate to inspect ℓ(x) and g(x)");
+  const html = renderSample(winner);
+  expect(html).toContain('data-sampling="true"');
+  expect(html).toContain("x = 1.50");
+  expect(html).toContain("ℓ(x) = 0.400");
+  expect(html).toContain("g(x) = 0.200");
+  expect(html).not.toContain("r(x)");
 });
 
 it("offers a button to replay the Lab tutorial", () => {
