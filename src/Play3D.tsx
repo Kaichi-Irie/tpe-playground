@@ -30,6 +30,7 @@ import { buildTwoParamCmaEsView, emptyTwoParamCmaEsPlayback, moveTwoParamCmaEsPl
 import { buildCmaEsBell, buildCmaEsScene } from "./play3dCmaEsScene";
 import { buildPlay3DCandidateScene } from "./play3dTpeScene";
 import { Play3DConstraintSettings } from "./Play3DConstraintSettings";
+import { usePlayOverlays } from "./usePlayOverlays";
 import { CompareLegend, ComparePicker } from "./ComparePicker";
 import { PlotLegend, type PlotLayerItem } from "./PlotLegend";
 
@@ -44,7 +45,7 @@ const layers: readonly PlotLayerItem<Layer>[] = [
   { key: "bad", label: "Bad KDE g(x)", short: "Bad" },
   { key: "observations", label: "Observations", short: "Points" },
   { key: "candidates", label: "Candidates", short: "Cand." },
-  { key: "acquisition", label: "Acquisition", short: "Acquisition" },
+  { key: "acquisition", label: "Acquisition", short: "Acq" },
 ];
 const cmaEsLayers = ([
   { key: "objective", label: "Objective contours", short: "f(x)" },
@@ -156,7 +157,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
   const [seed, setSeed] = useState(initialSearch.seed);
   const [playing, setPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(defaultPlaybackSpeed);
-  const [comparisonOpen, setComparisonOpen] = useState(false);
+  const overlays = usePlayOverlays();
   const activePlayback = isGp ? gpPlayback : isCmaEs ? cmaEsPlayback : playback;
   const step = activePlayback.trials.length;
   const complete = step === twoParamSettings.count;
@@ -329,7 +330,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
   const observationsVisible = isGp ? gpVisible.observations : isCmaEs ? cmaEsVisible.observations : visible.observations;
   const guide = usePlayGuide({ page: "play-3d", step: playback.trials.length, startupTrials: settings.startupTrials, acquisitionVisible: visible.acquisition, seeking: seekTarget !== null }, !constraintHint && !isCmaEs && !isGp);
   useEffect(() => {
-    if (!constraintHint) return;
+    if (!constraintHint || overlays.suppressGuide) return;
     function onEscape(event: KeyboardEvent) {
       if (event.key === "Escape" && !event.defaultPrevented && !guide.workspaceRef.current?.querySelector("dialog[open]")) {
         event.preventDefault();
@@ -339,7 +340,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
     }
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
-  }, [constraintHint, guide.workspaceRef]);
+  }, [constraintHint, guide.workspaceRef, overlays.suppressGuide]);
   const guideAcquisition = guide.active === "acquisition";
   const [view, setView] = useState(initialView);
   const [viewMode, setViewMode] = useState(initialViewMode);
@@ -390,9 +391,11 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
   })));
   const minX = Math.min(...bounds.map((p) => p.x)), maxX = Math.max(...bounds.map((p) => p.x));
   const minY = Math.min(...bounds.map((p) => p.y)), maxY = Math.max(...bounds.map((p) => p.y));
-  const aspect = sceneWidth / sceneHeight;
+  // Fit below the mobile corner controls, then add their space back to the viewBox.
+  const topClearance = sceneWidth <= 700 && typeof window !== "undefined" && window.matchMedia?.("(max-width: 700px)").matches ? 34 : 0;
+  const aspect = sceneWidth / Math.max(1, sceneHeight - topClearance);
   const fitWidth = Math.max(maxX - minX + 64, (maxY - minY + 96) * aspect);
-  const fitHeight = fitWidth / aspect;
+  const fitHeight = fitWidth * sceneHeight / sceneWidth;
   const chartZoom = isTop ? 1 : fitWidth / sceneWidth;
   const labelScale = chartZoom * typeScale;
   const heightLabel = isGp ? "Height · 1" : isCmaEs && (unsupported || !cmaEsVisible.ellipse) ? "Objective · 1" : "Objective / Density · 1";
@@ -402,7 +405,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
     const label = heightLabelRef.current;
     if (label) setHeightLabelWidth(label.getComputedTextLength());
   }, [chartZoom, typeScale, isTop, heightLabel]);
-  const viewX = (minX + maxX - fitWidth) / 2, viewY = (minY + maxY - fitHeight) / 2;
+  const viewX = (minX + maxX - fitWidth) / 2, viewY = (minY + maxY - fitHeight - topClearance * chartZoom) / 2;
   const perspectiveBox = useMemo<Play3DViewBox>(() => ({ x: viewX, y: viewY, width: fitWidth, height: fitHeight }), [viewX, viewY, fitWidth, fitHeight]);
   const viewBox = isTop ? topLayout.viewBox : perspectiveBox;
   const sceneBox = `${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`;
@@ -779,7 +782,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
     <Play3DConstraintSettings preset={constraintPreset} infeasibleFilling={settings.infeasibleFilling ?? true} onPresetChange={changeConstraint}
       onFillingChange={!samplerDef.supportsConstraints ? undefined : (infeasibleFilling) => editSettings({ ...settings, infeasibleFilling })} />
   </>;
-  return <section className="visual-workspace play-3d" data-sampler={sampler} ref={guide.workspaceRef} onKeyDown={guide.onKeyDown} aria-labelledby="play-3d-heading">
+  return <section className="visual-workspace play-3d" data-sampler={sampler} ref={guide.workspaceRef} onKeyDown={overlays.suppressGuide ? undefined : guide.onKeyDown} aria-labelledby="play-3d-heading">
     <div className="canvas-plot">
     <div className="canvas-controls">
     <PlaybackControls targetStep={seekTarget} step={step} limit={twoParamSettings.count} playing={playing} speed={playbackSpeed} onSpeedChange={setPlaybackSpeed} guidePlay={guide.active === "playback"} guideDescribedBy={guide.textId} idSuffix="-play-3d" labelPrefix="Play 3D " describedBy="trial-seek-help-play-3d" onMove={moveTo} disabled={unsupported}
@@ -788,10 +791,11 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
       <div className="sampler-toggle" role="group" aria-label="Play 3D sampler">
         {samplersForPage("play-3d").map(({ id, label }) => <button key={id} type="button" aria-pressed={sampler === id} onClick={() => changeSampler(id)}>{label}</button>)}
       </div>
-      <ComparePicker page="play-3d" focus={sampler} selected={compare} constrained={constrained} onChange={changeCompare} />
+      <ComparePicker {...overlays.compare} page="play-3d" focus={sampler} selected={compare} constrained={constrained} onChange={changeCompare} />
     </div>
     </div>
     {compare.length > 0 && <CompareLegend focus={sampler} selected={compare} />}
+    <div className="plot-tools">
     {isCmaEs
       ? <PlotLegend ariaLabel="Play 3D plot layers" className="cmaes-legend" items={cmaEsLayers} visible={cmaEsVisible}
         onToggle={(key) => { setCmaEsVisible((current) => ({ ...current, [key]: !current[key] })); setInspection(""); }} />
@@ -804,6 +808,29 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
           return item;
         })}
         onToggle={(key) => setVisible((current) => ({ ...current, [key]: !current[key] }))} />}
+    <details className="scaling-play-3d"><summary aria-label="How to read this view">?</summary><div className="scaling-content">
+      <h3>How to read this view</h3>
+      {isCmaEs ? <>
+        <p>{isTop ? "Hover or tap the map to inspect coordinates, objective values, and log density when Distribution is visible." : "Drag or use arrow keys to rotate. Hover the bell to inspect relative density and log density."} Use + / − to zoom.</p>
+        <p>The green bell in 3D shows the current CMA-ES multivariate Gaussian N(m, σ²C), normalized to a peak of 1. The solid 1σ and dashed 2σ rings appear on the bell and on the floor. In Top view, stronger green shading marks higher density.</p>
+        <p>The Mean path traces how the distribution center m moved generation by generation (m₀ → m<sub>g</sub>). Each dot marks an earlier generation and the diamond marks the current mean. Focus it to inspect the generation and σ.</p>
+        <p>Green points mark the active generation, or the last finished generation until a new trial arrives. CMA-ES updates its mean and covariance after each population. The hollow marker is the next evaluation.</p>
+      </> : isGp ? <>
+        <p>{isTop ? "Hover or tap the map to inspect coordinates and visible fields. Zoom in to pan." : "Drag or use arrow keys to rotate. Hover a surface to read its values."} Use + / − to zoom.</p>
+        <p>The mean μ(x) predicts the objective. In 3D, it follows the same Linear or Log1p height scale as the objective, so the two surfaces can be compared directly.</p>
+        <p>Uncertainty σ(x) forms craters near observations and rises in unexplored regions. In Top view, the same field acts as fog of war: stronger shading marks higher uncertainty.</p>
+        <p>Acquisition peaks show where GP prefers to evaluate next. Purple points show observations and the hollow marker shows the next evaluation. During random startup, acquisition is a preview.</p>
+      </> : isTop ? <>
+        <p>Hover or tap the map to inspect coordinates and values. Use + / − to zoom, then drag or use arrow keys to pan.</p>
+        <p>Lines trace equal values of the objective and visible fitted layers. Stronger shading marks higher values within each fitted layer. When Acquisition has positive values, it highlights regions where ℓ(x) &gt; g(x).</p>
+        <p>{constrained ? "The diamond marks the constrained optimum and the boundary outlines the feasible region. ✕ marks infeasible trials. KDEs appear after 2 observations if Good has trials or a prior." : "The diamond marks the optimum (estimated for Multimodal). KDEs appear after 2 observations."} The hollow marker is the next evaluation. {mode === "univariate" ? "When TPE proposes, axis ticks show per-coordinate candidates and dashed lines combine their winners." : "When TPE proposes, dots show sampled candidates and the ringed anchor marks the winner."}</p>
+      </> : <>
+      <p>Drag or use arrow keys to rotate; + / − to zoom. Hover the surface or focus an observation to read its values.</p>
+      <p>The faint surface is the objective; {constrained ? "the diamond marks the constrained optimum and the boundary outlines the feasible region. ✕ marks infeasible trials. KDEs appear after 2 observations if Good has trials or a prior." : "the diamond marks its optimum (estimated for Multimodal). KDEs appear after 2 observations."} The hollow marker is the next evaluation. {mode === "univariate" ? "When TPE proposes, axis ticks show per-coordinate candidates and dashed floor lines combine their winners." : "When TPE proposes, floor dots show sampled candidates and the ringed anchor marks the winner."}</p>
+      <p>Heights are rescaled to share one view: Linear keeps relative heights; Log1p expands the valley floor. Scaling never changes the optimizer, and hover shows original values.</p>
+      </>}
+    </div></details>
+    </div>
     {unsupported && <div className="cmaes-constraint-notice" role="status">
       <span>{samplerDef.label} does not support constraints.</span>
       <span className="cmaes-constraint-actions">
@@ -858,7 +885,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
       </>}
     </svg>
       <div className="view-controls">
-        {!isTop && <label className="objective-height-control">Objective height <select aria-label="Objective height scale" value={heightScale} onChange={(event) => setHeightScale(event.target.value as ObjectiveHeightScale)}><option value="linear">Linear</option><option value="log">Log1p</option></select></label>}
+        {!isTop && <label className="objective-height-control"><span className="objective-height-label">Objective height</span> <select aria-label="Objective height scale" value={heightScale} onChange={(event) => setHeightScale(event.target.value as ObjectiveHeightScale)}><option value="linear">Linear</option><option value="log">Log1p</option></select></label>}
         <span id="view-help" className="sr-only">{isTop ? "Hover or tap to inspect coordinates · + / − zoom · drag or use arrow keys to pan when zoomed" : "Drag to rotate · arrow keys rotate · + / − zoom"}</span>
         <div className="view-actions">
           <div className="view-mode-toggle" role="group" aria-label="View mode">
@@ -867,50 +894,31 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
           </div>
           <button onClick={() => zoom(1.15)} aria-label="Zoom in">+</button>
           <button onClick={() => zoom(1 / 1.15)} aria-label="Zoom out" disabled={isTop && !pannable}>−</button>
-          <button onClick={() => { if (isTop) setTopView(initialTopView); else setView(initialView); }}>Reset view</button>
+          <button className="view-reset" aria-label="Reset view" title="Reset view" onClick={() => { if (isTop) setTopView(initialTopView); else setView(initialView); }}>
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8M3 3v5h5" /></svg>
+            <span className="view-reset-label">Reset view</span>
+          </button>
         </div>
       </div>
-    </div>
-    <details className="scaling-play-3d"><summary aria-label="How to read this view">?</summary><div className="scaling-content">
-      <h3>How to read this view</h3>
-      {isCmaEs ? <>
-        <p>{isTop ? "Hover or tap the map to inspect coordinates, objective values, and log density when Distribution is visible." : "Drag or use arrow keys to rotate. Hover the bell to inspect relative density and log density."} Use + / − to zoom.</p>
-        <p>The green bell in 3D shows the current CMA-ES multivariate Gaussian N(m, σ²C), normalized to a peak of 1. The solid 1σ and dashed 2σ rings appear on the bell and on the floor. In Top view, stronger green shading marks higher density.</p>
-        <p>The Mean path traces how the distribution center m moved generation by generation (m₀ → m<sub>g</sub>). Each dot marks an earlier generation and the diamond marks the current mean. Focus it to inspect the generation and σ.</p>
-        <p>Green points mark the active generation, or the last finished generation until a new trial arrives. CMA-ES updates its mean and covariance after each population. The hollow marker is the next evaluation.</p>
-      </> : isGp ? <>
-        <p>{isTop ? "Hover or tap the map to inspect coordinates and visible fields. Zoom in to pan." : "Drag or use arrow keys to rotate. Hover a surface to read its values."} Use + / − to zoom.</p>
-        <p>The mean μ(x) predicts the objective. In 3D, it follows the same Linear or Log1p height scale as the objective, so the two surfaces can be compared directly.</p>
-        <p>Uncertainty σ(x) forms craters near observations and rises in unexplored regions. In Top view, the same field acts as fog of war: stronger shading marks higher uncertainty.</p>
-        <p>Acquisition peaks show where GP prefers to evaluate next. Purple points show observations and the hollow marker shows the next evaluation. During random startup, acquisition is a preview.</p>
-      </> : isTop ? <>
-        <p>Hover or tap the map to inspect coordinates and values. Use + / − to zoom, then drag or use arrow keys to pan.</p>
-        <p>Lines trace equal values of the objective and visible fitted layers. Stronger shading marks higher values within each fitted layer. When Acquisition has positive values, it highlights regions where ℓ(x) &gt; g(x).</p>
-        <p>{constrained ? "The diamond marks the constrained optimum and the boundary outlines the feasible region. ✕ marks infeasible trials. KDEs appear after 2 observations if Good has trials or a prior." : "The diamond marks the optimum (estimated for Multimodal). KDEs appear after 2 observations."} The hollow marker is the next evaluation. {mode === "univariate" ? "When TPE proposes, axis ticks show per-coordinate candidates and dashed lines combine their winners." : "When TPE proposes, dots show sampled candidates and the ringed anchor marks the winner."}</p>
-      </> : <>
-      <p>Drag or use arrow keys to rotate; + / − to zoom. Hover the surface or focus an observation to read its values.</p>
-      <p>The faint surface is the objective; {constrained ? "the diamond marks the constrained optimum and the boundary outlines the feasible region. ✕ marks infeasible trials. KDEs appear after 2 observations if Good has trials or a prior." : "the diamond marks its optimum (estimated for Multimodal). KDEs appear after 2 observations."} The hollow marker is the next evaluation. {mode === "univariate" ? "When TPE proposes, axis ticks show per-coordinate candidates and dashed floor lines combine their winners." : "When TPE proposes, floor dots show sampled candidates and the ringed anchor marks the winner."}</p>
-      <p>Heights are rescaled to share one view: Linear keeps relative heights; Log1p expands the valley floor. Scaling never changes the optimizer, and hover shows original values.</p>
-      </>}
-    </div></details>
-    <div className="scene-inspection" aria-live="polite">{seekTarget === null ? inspection : <>Moving to trial {seekTarget}… <button type="button" onClick={cancelSeek}>Cancel</button></>}</div>
-    {constraintHint && <LabHintBubble textId="constraint-hint-text-play-3d" message="✕ marks trials that break the constraint. TPE fills open spots in the Good group with the trials that break it least. Turn Infeasible filling off in Settings to compare." phase="meaning" placement="bottom" onDismiss={(keyboard) => {
+    {!overlays.suppressGuide && constraintHint && <LabHintBubble textId="constraint-hint-text-play-3d" message="✕ marks trials that break the constraint. TPE fills open spots in the Good group with the trials that break it least. Turn Infeasible filling off in Settings to compare." phase="meaning" placement="bottom" onDismiss={(keyboard) => {
       setConstraintHint(false);
       if (keyboard) guide.workspaceRef.current?.querySelector<HTMLElement>(".settings-toggle")?.focus();
     }} />}
-    {guide.active && (guide.active !== "rotate" || showRotateGuide) && <LabHintBubble textId={guide.textId} message={playGuides[guide.active].action} phase="action" placement="bottom" onDismiss={guide.dismiss} />}
+    {!overlays.suppressGuide && guide.active && (guide.active !== "rotate" || showRotateGuide) && <LabHintBubble textId={guide.textId} message={playGuides[guide.active].action} phase="action" placement="bottom" onDismiss={guide.dismiss} />}
+    </div>
+    <div className="scene-inspection" aria-live="polite">{seekTarget === null ? inspection : <>Moving to trial {seekTarget}… <button type="button" onClick={cancelSeek}>Cancel</button></>}</div>
     </div>
 
     <h2 id="play-3d-heading" className="sr-only">Explore two dimensions</h2>
-    {isCmaEs ? <CmaEsSettingsPanel experiment={{ page: "play-3d", sampler, preset: objectivePreset, constraint: constraintPreset, cmaEsSettings, compare }}
+    {isCmaEs ? <CmaEsSettingsPanel {...overlays.tune} experiment={{ page: "play-3d", sampler, preset: objectivePreset, constraint: constraintPreset, cmaEsSettings, compare }}
       onChange={editCmaEsSettings} seed={seed} onNewSeed={newSeed} status={cmaEsStatus}>{experimentSettings}</CmaEsSettingsPanel>
-    : isGp ? <GpSettingsPanel experiment={{ page: "play-3d", sampler, preset: objectivePreset, constraint: constraintPreset, gpSettings, compare }}
+    : isGp ? <GpSettingsPanel {...overlays.tune} experiment={{ page: "play-3d", sampler, preset: objectivePreset, constraint: constraintPreset, gpSettings, compare }}
       seedLabel="Play 3D Search seed" seekHelpId="trial-seek-help-play-3d"
       resolvedLengthScale={gpModel?.resolvedLengthScale ?? gpSettings.lengthScale} onChange={editGpSettings}
       seed={seed} onNewSeed={newSeed} trialLimit={twoParamSettings.count}
       status={unsupported ? "GP · constraints unsupported" : complete ? "Search complete"
         : step < gpSettings.startupTrials ? `Random start · ${step + 1} / ${gpSettings.startupTrials}` : `GP · trial ${step + 1}`}>{experimentSettings}</GpSettingsPanel>
-    : <ModelSettingsPanel experiment={{ page: "play-3d", preset: objectivePreset, mode, constraint: constraintPreset, settings, compare }} className="settings-play-3d" idSuffix="-play-3d" labelPrefix="Play 3D " defaultSettings={constrained ? constrainedModelDefaults : twoParamDefaultModelSettings} trialLimit={twoParamSettings.count} domainWidth={domainWidth} widths={goodWidths} disableEi={constrained} guide={guide.settingsGuide} onChange={editSettings} seed={seed} onNewSeed={newSeed}
+    : <ModelSettingsPanel {...overlays.tune} guideTuneTarget={guide.active === "gamma" || guide.active === "bandwidth"} guideTuneDescribedBy={guide.textId} experiment={{ page: "play-3d", preset: objectivePreset, mode, constraint: constraintPreset, settings, compare }} className="settings-play-3d" idSuffix="-play-3d" labelPrefix="Play 3D " defaultSettings={constrained ? constrainedModelDefaults : twoParamDefaultModelSettings} trialLimit={twoParamSettings.count} domainWidth={domainWidth} widths={goodWidths} disableEi={constrained} guide={guide.settingsGuide} onChange={editSettings} seed={seed} onNewSeed={newSeed}
       status={<div className="proposal">
         <span>{!proposal ? "Search complete" : noFeasibleGood ? `Uniform random · trial ${step + 1}` : proposal.method === "random" ? `Random start · ${step + 1} / ${settings.startupTrials}` : `TPE · trial ${step + 1}`}</span>
         <Help label="Play 3D trial playback">
@@ -926,9 +934,9 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
         <div className="parameter density-picker"><div className="parameter-label"><label className="sr-only" htmlFor="density-mode">Density model</label><Help label="Play 3D density model"><strong>{mode === "multivariate" ? "Multivariate" : "Univariate"}</strong><br />Multivariate: kernels span both coordinates, keeping each (x₁, x₂) pair together. Univariate: each coordinate has its own KDE and candidate draw.</Help></div><select id="density-mode" value={mode} onChange={(event) => { cancelSeek(); setMode(event.target.value as DensityMode); setPlaying(false); setInspection(""); }}><option value="multivariate">Multivariate</option><option value="univariate">Univariate</option></select></div>
         </div>
     </ModelSettingsPanel>}
-    <details className="performance-monitor" onToggle={(event) => setComparisonOpen(event.currentTarget.open)}>
+    <details className="performance-monitor" {...overlays.performance}>
       <summary><span className="performance-caption">Best f(x) <strong title={bestValue}>{bestValue}</strong></span><span>Performance{compare.length > 0 && ` · vs ${compare.length}`} <span aria-hidden="true">⌄</span></span></summary>
-      {comparisonOpen && <Play3DPerformance randomTrials={randomTrials} comparedTrials={comparedTrials} trials={activePlayback.trials} proposals={activePlayback.proposals} seed={seed} objectivePreset={objectivePreset} constraintPreset={constraintPreset} mode={mode} settings={settings} sampler={sampler} cmaEsSettings={cmaEsSettings} gpSettings={gpSettings} />}
+      {overlays.performanceOpen && <Play3DPerformance randomTrials={randomTrials} comparedTrials={comparedTrials} trials={activePlayback.trials} proposals={activePlayback.proposals} seed={seed} objectivePreset={objectivePreset} constraintPreset={constraintPreset} mode={mode} settings={settings} sampler={sampler} cmaEsSettings={cmaEsSettings} gpSettings={gpSettings} />}
     </details>
   </section>;
 }

@@ -42,6 +42,14 @@ it("renders GP help for the dialog fields and both exploration modes", () => {
   expect(ei).toMatch(/aria-label="About Explore ξ"[^>]*>ⓘ<\/button><span[^>]*role="tooltip"[^>]*>ξ is the margin/);
 });
 
+it("summarizes the resolved GP length scale and current exploration setting in Tune", () => {
+  const ucb = renderPanel({ ...gpDefaults, acquisition: "ucb", beta: 3 }).html;
+  expect(ucb).toContain('class="tune-toggle" aria-expanded="false"');
+  expect(ucb).toContain('class="tune-summary">ℓ 2.75 · β 3.0</span>');
+  const ei = renderPanel({ ...gpDefaults, acquisition: "ei", xi: 0.12, lengthScaleRule: "manual", lengthScale: 1.5 }).html;
+  expect(ei).toContain('class="tune-summary">ℓ 1.50 · ξ 0.12</span>');
+});
+
 it("applies and resets the Optuna preset while preserving the dormant manual scale and beta", () => {
   const settings = { ...gpDefaults, lengthScaleRule: "manual", lengthScale: 1.5, beta: 3 } as const;
   const { shell, onChange } = renderPanel(settings);

@@ -43,6 +43,23 @@ it("renders playback status between Settings and the live controls when provided
   expect(renderPanel()).not.toContain('class="model-status"');
 });
 
+it("shows live TPE values and moves the guide target to the closed Tune button", () => {
+  const settings = { ...twoParamDefaultModelSettings, gamma: 0.25, bandwidth: 0.65 };
+  const guided = { guideTuneTarget: true, guideTuneDescribedBy: "gamma-guide" };
+  const closed = renderPanel(undefined, guided, settings);
+  const drawerId = closed.match(/class="tune-toggle" aria-expanded="false" aria-controls="([^"]+)"/)?.[1];
+  expect(drawerId).toBeTruthy();
+  expect(closed).toContain('data-guide-target="true" aria-describedby="gamma-guide"');
+  expect(closed).toContain('class="tune-summary">γ 25% · h 0.65</span>');
+  expect(closed).toContain(`id="${drawerId}" class="tune-drawer">`);
+
+  const open = renderPanel(undefined, { ...guided, tuneOpen: true }, { ...settings, bandwidthRule: "scott" });
+  expect(open).toContain('class="tune-toggle" aria-expanded="true"');
+  expect(open).toContain('class="tune-drawer" data-open="true"');
+  expect(open).toContain('class="tune-summary">γ 25% · Scott</span>');
+  expect(open).not.toContain('aria-describedby="gamma-guide"');
+});
+
 it("keeps dialog actions in the footer and the seed in Experiment", () => {
   const html = renderPanel();
 

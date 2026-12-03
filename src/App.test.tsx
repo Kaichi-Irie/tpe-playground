@@ -1,11 +1,46 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import App from "./App";
+import { TopBar } from "./TopBar";
 import { defaults, trialLimit } from "./oneParamTpe";
 import { gpDefaults } from "./gpSettings";
 import * as gp from "./oneParamGp";
 import * as playback from "./playback";
 import * as plotSize from "./usePlotSize";
+import * as playOverlays from "./usePlayOverlays";
+
+it.each(["play-2d", "play-3d", "lab"] as const)("includes the source link in the %s page picker", (page) => {
+  const html = renderToStaticMarkup(<TopBar page={page} dark={false} onPlay2D={() => {}} onThemeChange={() => {}} actionSlot={null} />);
+  expect(html).toMatch(/id="page-picker-menu"[^>]*><nav[^>]*>.*<\/nav><a class="source-link" href="https:\/\/github\.com\/Kaichi-Irie\/tpe-playground"/);
+});
+
+it("suppresses the Play 2D coachmark while an overlay is open", () => {
+  const useOverlays = playOverlays.usePlayOverlays;
+  const spy = vi.spyOn(playOverlays, "usePlayOverlays").mockImplementation(() => ({
+    ...useOverlays(), suppressGuide: true,
+  }));
+  try {
+    expect(renderToStaticMarkup(<App />)).not.toContain('id="play-guide-text-play-2d"');
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it("keeps a single Play overlay open even when native details reports its close late", () => {
+  const { nextPlayOverlay } = playOverlays;
+  let active = nextPlayOverlay(null, "tune", true);
+  expect(active).toBe("tune");
+  active = nextPlayOverlay(active, "performance", true);
+  expect(active).toBe("performance");
+  active = nextPlayOverlay(active, "tune", true);
+  expect(active).toBe("tune");
+  active = nextPlayOverlay(active, "performance", false);
+  expect(active).toBe("tune");
+  active = nextPlayOverlay(active, "compare", true);
+  expect(active).toBe("compare");
+  expect(nextPlayOverlay(active, "compare", false)).toBeNull();
+  expect(nextPlayOverlay("performance", "compare", true)).toBe("compare");
+});
 
 it("renders the density explorer with playback controls and an empty initial history", () => {
   const html = renderToStaticMarkup(<App />);

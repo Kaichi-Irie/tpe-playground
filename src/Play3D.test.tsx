@@ -34,7 +34,9 @@ it("starts a sequential Play 3D search with no observations and a preview of its
   expect(html).not.toContain('id="lab-guide-text"');
   expect(html).not.toContain("Resample");
   expect(html).toContain("Performance");
-  expect(html).toContain("Objective height scale");
+  expect(html).toContain('aria-label="Objective height scale"');
+  expect(html).toContain('aria-label="Reset view" title="Reset view"');
+  expect(html).toMatch(/<div class="plot-tools"><div[^>]*aria-label="Play 3D plot layers".*<\/div><details class="scaling-play-3d">/);
   expect(html).toContain("Log1p");
   expect(html).toContain("Estimated optimum ·");
   expect(html).toContain('class="scene-canvas-play-3d"');
@@ -59,6 +61,8 @@ it.each(["3d", "top"] as const)("renders CMA-ES layers, settings and markers in 
   expect(html).toContain('aria-pressed="true">CMA-ES</button>');
   expect(html).toContain('aria-pressed="false">TPE</button>');
   expect(html).toContain('data-sampler="cmaes" class="model-controls cmaes-model-controls"');
+  expect(html).toContain('class="tune-toggle" aria-expanded="false"');
+  expect(html).toContain(`class="tune-summary">σ₀ ${cmaEs.optunaCmaEsPreset.sigma0.toFixed(2)} · λ ${cmaEs.optunaCmaEsPreset.populationSize}</span>`);
   expect(html).toMatch(/class="settings-reset" disabled="" aria-label="Reset model defaults"><svg aria-hidden="true"/);
   expect(html).toContain('aria-label="Play 3D Search seed">42</output>');
   expect(html).toContain('aria-describedby="trial-seek-help-play-3d"');

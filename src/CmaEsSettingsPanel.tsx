@@ -1,13 +1,13 @@
 import { useId, type ReactNode } from "react";
 import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
-import { SamplerSettingsShell } from "./SamplerSettingsShell";
+import { SamplerSettingsShell, type TuneControls } from "./SamplerSettingsShell";
 import type { ShareExperiment } from "./shareSearch";
 import { cmaEsPopulationSizeRange, cmaEsSigma0Range, cmaEsX0Range, matchesOptunaCmaEsPreset, matchesTwoParamCmaEsDefaults, optunaCmaEsPreset, twoParamCmaEsDefaults, type TwoParamCmaEsSettings } from "./twoParamCmaEs";
 
 const m = (tex: string) => <HelpMath inline tex={tex} />;
 
-interface Props {
+interface Props extends TuneControls {
   children: ReactNode;
   experiment: Extract<ShareExperiment, { sampler: "cmaes" }>;
   onChange: (settings: TwoParamCmaEsSettings) => void;
@@ -25,7 +25,7 @@ const populationOptions = Array.from(
   (_, index) => cmaEsPopulationSizeRange.min + index,
 );
 
-export function CmaEsSettingsPanel({ children, experiment, onChange, seed, onNewSeed, status }: Props) {
+export function CmaEsSettingsPanel({ children, experiment, onChange, seed, onNewSeed, status, ...tune }: Props) {
   const id = useId();
   const settings = experiment.cmaEsSettings ?? twoParamCmaEsDefaults;
   const { sigma0, populationSize, x0 } = settings;
@@ -34,6 +34,7 @@ export function CmaEsSettingsPanel({ children, experiment, onChange, seed, onNew
   const changePopulation = (value: number) => onChange({ ...settings, populationSize: value });
   return (
     <SamplerSettingsShell
+      {...tune} liveSummary={`σ₀ ${sigma0.toFixed(2)} · λ ${populationSize}`}
       className="cmaes-model-controls"
       experiment={experiment}
       seed={seed}
