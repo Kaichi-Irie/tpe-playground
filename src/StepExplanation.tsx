@@ -315,7 +315,7 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
   const guideMessage = activeTask === "sample" && visibleDrawn > 0
     ? "Select the die to roll again, or choose Roll the rest."
     : activeTask ? taskGuides[activeTask].action : hint?.[hintPhase];
-  const infoDisabled = Boolean(guideMessage);
+  const infoDisabled = false;
   const guideAnnouncement = activeTask ? taskGuides[activeTask].announcement
     : hint ? hintPhase === "meaning" ? hint.meaning : `Hint available for ${hint.label}.` : "";
   const actionHint = hintPhase === "action" ? activeHint : null;
@@ -351,6 +351,7 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
     });
   }, []);
   function skipTutorial() {
+    preserveGuideFocus();
     markHintsSeen(labHintIds);
     finishTasks(taskGuideIds);
   }
@@ -596,8 +597,6 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
       </g>}
     </g>;
   }
-
-  const guideBubble = guideMessage && placement && <LabHintBubble message={guideMessage} phase={hintPhase} placement={placement} onDismiss={dismissGuide} />;
 
   return <>{intro && <LabIntro trials={presetExample.trials} nextX={nextTrial.x} objectivePreset={preset} onExplore={startLab} />}<section hidden={intro} ref={sectionRef} data-stage={stage} data-guide-region={guideRegion} data-hint={actionHint ?? undefined} className={`journey ${intro ? "journey-intro" : "journey-started"}  ${!intro && stage === 1 && !initialComplete ? "journey-picking" : ""}`} aria-label="Interactive TPE walkthrough" tabIndex={0} onKeyDown={(event) => {
     if (event.target instanceof HTMLSelectElement) return;
@@ -852,7 +851,10 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
     </svg>
     {/* lab-slot: choose-overlay */}
     </div>
-    {placement === "top" && guideBubble}
+    {/* lab-slot: coach-dock */}
+    <div className="journey-coach-dock">
+      {guideMessage && placement && <LabHintBubble message={guideMessage} phase={hintPhase} placement={placement} onDismiss={dismissGuide} onSkipAll={skipTutorial} />}
+    </div>
     {!intro && <div className="journey-task" aria-live="polite">
       {stage === 1 && !initialComplete && <><strong>Pick 3 points on the highlighted x-axis · {chosen.length} / 3</strong>{chosen.length === 3 && <span>Adding 7 spread-out inputs · {autoShown} / 7</span>}</>}
       {(stage === 1 || stage === 2) && initialComplete && <span>
@@ -890,8 +892,5 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
       <span aria-live="polite">{labStageNames[stage]}</span>
       <button className="journey-arrow" aria-label={stage === 8 ? "Continue with new observation" : "Next step"} title={stage === 8 ? "Continue with new observation" : "Next step"} aria-disabled={intro || (stage === 1 || (rounds === 0 && (animating || taskPending)))} onClick={() => move(1)}>→</button>
     </nav>
-    {/* lab-slot: coach-dock */}
-    {guideBubble && <div className="lab-guide-scrim" aria-hidden="true" onClick={() => dismissGuide(false)} />}
-    {placement === "bottom" && guideBubble}
   </section></>;
 }
