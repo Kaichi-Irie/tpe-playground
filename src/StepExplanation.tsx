@@ -8,6 +8,7 @@ import { getObjective, type ObjectivePreset } from "./objectives";
 import "./step-explanation.css";
 import { samplingReducer } from "./labSampling";
 import LabIntro from "./LabIntro";
+import LabObjectivePicker from "./LabObjectivePicker";
 import LabStepper from "./LabStepper";
 import { splitTrials, type Trial } from "./oneParamTpe";
 import { LabAudio } from "./labAudio";
@@ -152,7 +153,7 @@ export default function StepExplanation({
   const requestedStage = stepperStops.find((stop) => stop === initialStage);
   const [startingStage] = useState(requestedStage ?? 0);
   const startingPrerequisites = prerequisitesFor(startingStage);
-  const [preset] = useState(example.objectivePreset);
+  const [preset, setPreset] = useState(example.objectivePreset);
   const presetExample = useMemo(() => preset === example.objectivePreset ? example : exampleFor(preset), [example, preset]);
   const emitLabEvent = useCallback((_event: LabEvent) => {
     // A subscriber can consume lesson events here.
@@ -665,14 +666,38 @@ export default function StepExplanation({
     if (stage === 4) { setPlaced([]); setAllKernels(false); }
     jump(journeyStops[journeyStops.findIndex((entry) => entry === stage) - 1]); setReplay((value) => value + 1);
   }
+  function selectPreset(nextPreset: ObjectivePreset) {
+    if (nextPreset === preset) return;
+    audio.stop();
+    const nextExample = nextPreset === example.objectivePreset ? example : exampleFor(nextPreset);
+    setPreset(nextPreset);
+    setHistory([...nextExample.trials]);
+    setRounds(0);
+    setChosen([]);
+    setAutoShown(0);
+    setInputX(0);
+    setPlaced([]);
+    setAllKernels(false);
+    setFocused(null);
+    setInspected(null);
+    dispatchSampling({ type: "reset" });
+    setSplitConfirmed(false);
+    setInitialComplete(true);
+    if (!intro) {
+      jump(1);
+      enterStage(1);
+    }
+    emitLabEvent({ type: "lessonReset", preset: nextPreset });
+  }
   function restart() {
     audio.stop();
     preserveLessonFocus(true);
     resetHints();
     setSplitConfirmed(false);
     setIntro(true); setRounds(0); setChosen([]); setAutoShown(0); setInitialComplete(false); setPlaced([]); setAllKernels(false); dispatchSampling({ type: "reset" });
-    setHistory([...presetExample.trials]); setSettings(explanationDefaults);
-    emitLabEvent({ type: "lessonReset", preset });
+    setPreset(example.objectivePreset);
+    setHistory([...example.trials]); setSettings(explanationDefaults);
+    emitLabEvent({ type: "lessonReset", preset: example.objectivePreset });
     setFocused(null); setInspected(null); jump(0); enterStage(0); setReplay((v) => v + 1);
   }
   const pointStyle = (x: number, y: number, color: string, opacity = 1): CSSProperties => ({
@@ -748,7 +773,12 @@ export default function StepExplanation({
     </g>;
   }
 
-  return <>{intro && <LabIntro trials={presetExample.trials} nextX={nextTrial.x} objectivePreset={preset} onExplore={startLab} />}<section hidden={intro} ref={sectionRef} data-stage={stage} data-guide-region={guideRegion} data-hint={actionHint ?? undefined} className={`journey ${intro ? "journey-intro" : "journey-started"}  ${!intro && stage === 1 && !initialComplete ? "journey-picking" : ""}`} aria-label="Interactive TPE walkthrough" tabIndex={0} onKeyDown={(event) => {
+  return <>{intro && <div className="lab-intro-shell">
+    <div className="lab-objective-toolbar lab-objective-toolbar-preview">
+      <LabObjectivePicker value={preset} onChange={selectPreset} />
+    </div>
+    <LabIntro key={preset} trials={presetExample.trials} nextX={nextTrial.x} objectivePreset={preset} onExplore={startLab} />
+  </div>}<section hidden={intro} ref={sectionRef} data-stage={stage} data-guide-region={guideRegion} data-hint={actionHint ?? undefined} className={`journey ${intro ? "journey-intro" : "journey-started"}  ${!intro && stage === 1 && !initialComplete ? "journey-picking" : ""}`} aria-label="Interactive TPE walkthrough" tabIndex={0} onKeyDown={(event) => {
     if (event.key === " " && animating && !event.defaultPrevented && event.target === event.currentTarget) {
       event.preventDefault();
       jump(stage);
@@ -764,6 +794,9 @@ export default function StepExplanation({
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") { event.preventDefault(); move(event.key === "ArrowRight" ? 1 : -1); }
   }}>
     <span className="sr-only" role="status">{visible ? announcedGuide : ""}</span>
+    {!intro && <div className="lab-objective-toolbar">
+      <LabObjectivePicker value={preset} onChange={selectPreset} />
+    </div>}
     <div className="journey-heading"><div className="journey-heading-main">
     {/* Both split headings share one grid cell, sized to the taller content.
         Revealing the split never resizes or reprojects the canvas. */}
