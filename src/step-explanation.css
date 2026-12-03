@@ -669,3 +669,11 @@
 .journey-canvas, .lab-intro-plot svg { font-size: var(--chart-base); }
 .journey-canvas { --chart-px: calc(var(--chart-base) / 14.4 * var(--chart-zoom, 1)); }
 .journey-canvas .journey-next-label { --chart-px: 1px; }
+
+/* === lab-section: stepper === */
+
+/* === lab-section: coach-dock === */
+
+/* === lab-section: tactile === */
+
+/* === lab-section: hud === */
