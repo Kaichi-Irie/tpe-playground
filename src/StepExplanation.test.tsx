@@ -143,3 +143,33 @@ it.each([
     acquisitionPlot.mockRestore();
   }
 });
+
+it("server-renders the progress HUD before the lesson heading", () => {
+  const html = renderToStaticMarkup(<StepExplanation initialStage={6} />);
+  expect(html).toMatch(/class="lab-progress-hud".*class="journey-heading"/s);
+  expect(html).toContain("Round 1");
+  expect(html).toMatch(/Best y = \d\.\d{2}/);
+  expect(html).toContain("Missions 0/4");
+  expect(html).toMatch(/role="progressbar"[^>]*aria-valuemin="0" aria-valuemax="100" aria-valuenow="\d+"/);
+  expect(html).toContain('popover="auto" aria-label="Lab Missions"');
+  for (const title of ["Sharpshooter", "Valley Finder", "Prior Explorer", "Candidate Scout"]) {
+    expect(html).toContain(`<strong>${title}</strong>`);
+  }
+  expect(renderToStaticMarkup(<StepExplanation />)).not.toContain('class="lab-progress-hud"');
+});
+
+it("renders the New Best badge and point ring only for an improving Evaluate reveal", () => {
+  const proposed = vi.spyOn(explanation, "evaluateExplanation").mockReturnValue({ id: 11, x: -1, y: 1 });
+  try {
+    const improvement = Math.min(...explanation.fixedExample.trials.map(({ y }) => y)) - 1;
+    const html = renderToStaticMarkup(<StepExplanation initialStage={8} />);
+    expect(html).toContain(`NEW BEST · −${improvement.toFixed(2)}`);
+    expect(html).toContain('alt="Tippy"');
+    expect(html).toContain('class="lab-new-best-ring"');
+    expect(renderToStaticMarkup(<StepExplanation initialStage={7} />)).not.toContain("NEW BEST");
+    proposed.mockReturnValue({ id: 11, x: -1, y: 8 });
+    expect(renderToStaticMarkup(<StepExplanation initialStage={8} />)).not.toContain("NEW BEST");
+  } finally {
+    proposed.mockRestore();
+  }
+});
