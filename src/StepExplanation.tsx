@@ -3,23 +3,45 @@ import { createPortal } from "react-dom";
 import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { acquisitionPlot, completeInitialInputs, buildExplanation, explanationCandidateLimit, explanationDefaults, explanationGrid, fixedExample, kernelContribution, evaluateExplanation, splitAtThreshold, fractionForCount, type ExplanationExample, type ExplanationSettings } from "./explanation";
-import { getObjective } from "./objectives";
+import { acquisitionPlot, completeInitialInputs, buildExplanation, exampleFor, explanationCandidateLimit, explanationDefaults, explanationGrid, fixedExample, kernelContribution, evaluateExplanation, splitAtThreshold, fractionForCount, type ExplanationExample, type ExplanationSettings } from "./explanation";
+import { getObjective, type ObjectivePreset } from "./objectives";
 import "./step-explanation.css";
 import { samplingReducer } from "./labSampling";
 import LabIntro from "./LabIntro";
-import { splitTrials } from "./oneParamTpe";
+import { splitTrials, type Trial } from "./oneParamTpe";
 import { LabAudio } from "./labAudio";
 import LabSoundControls from "./LabSoundControls";
 import { labLayout } from "./labLayout";
+import { journeyStops, labStageNames } from "./labStages";
 import { usePlotSize } from "./usePlotSize";
 import { clearSeenHints, completedTaskGuides, guidePlacement, labHintIds, labHints, loadSeenHints, nextLabGuide, saveSeenHints, taskGuideIds, taskGuides, type LabHintId, type LabTaskGuideId } from "./labHints";
 import LabHintBubble, { labHintElementId } from "./LabHintBubble";
 import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
 
-const stages = ["Unknown objective", "Observe", "Split", "Model inputs", "Kernels", "Density", "Sample", "Choose", "Evaluate"];
-const journeyStops = [0, 1, 2, 4, 5, 6, 7, 8];
+export type LabEvent =
+  | { type: "lessonStarted"; preset: ObjectivePreset }
+  | { type: "lessonReset"; preset: ObjectivePreset }
+  | { type: "stageEntered"; stage: number }
+  | { type: "settingsChanged"; patch: Partial<ExplanationSettings> }
+  | { type: "candidateSampled"; index: number; x: number }
+  | { type: "trialEvaluated"; trial: Trial };
+
+export interface LabGeometry {
+  width: number;
+  height: number;
+  bottom: number;
+  lane: number;
+  minimumPlotHeight: number;
+  curveHeight: number;
+}
+
+function clientToPlot(svg: SVGSVGElement | null, clientX: number, clientY: number): { x: number; y: number } | null {
+  const matrix = svg?.getScreenCTM();
+  return matrix ? new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse()) : null;
+}
+
+const acquisitionRevealed = true;
 const clamp = (v: number) => Math.min(1, Math.max(0, v));
 const mix = (a: number, b: number, t: number) => a + (b - a) * clamp(t);
 const ease = (t: number) => t * t * (3 - 2 * t);
@@ -48,6 +70,11 @@ export function JourneyMath({ tex }: { tex: string }) {
 function usePlayhead(target: number, replay: number, preview: boolean) {
   const [position, setPosition] = useState(target);
   const current = useRef(target);
+  const frame = useRef<number | null>(null);
+  const cancelFrame = useCallback(() => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+  }, []);
   useEffect(() => {
     const start = current.current;
     if (start === target) return;
@@ -56,7 +83,6 @@ function usePlayhead(target: number, replay: number, preview: boolean) {
       setPosition(target);
       return;
     }
-    let frame = 0;
     let started: number | undefined;
     const duration = preview ? 1400 : target < start ? 650 : target === 4 ? 1200 : target === 5 ? 6500 : target === 6 ? 1200 : target === 8 ? 5000 : 1150;
     const tick = (now: number) => {
@@ -64,12 +90,16 @@ function usePlayhead(target: number, replay: number, preview: boolean) {
       const elapsed = clamp((now - started) / duration);
       current.current = mix(start, target, (target === 1 && start === 0) || target === 4 || target === 5 || target === 6 ? elapsed : ease(elapsed));
       setPosition(current.current);
-      if (elapsed < 1) frame = requestAnimationFrame(tick);
+      frame.current = elapsed < 1 ? requestAnimationFrame(tick) : null;
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [target, replay, preview]);
-  const jump = useCallback((value: number) => { current.current = value; setPosition(value); }, []);
+    frame.current = requestAnimationFrame(tick);
+    return cancelFrame;
+  }, [target, replay, preview, cancelFrame]);
+  const jump = useCallback((value: number) => {
+    cancelFrame();
+    current.current = value;
+    setPosition(value);
+  }, [cancelFrame]);
   return { position, jump };
 }
 
@@ -96,6 +126,11 @@ export function Range({ name, symbol, value, min, max, step, onChange, audio, hi
 }
 
 export default function StepExplanation({ example = fixedExample, algorithmContainer, visible = true }: { example?: ExplanationExample; algorithmContainer?: HTMLElement | null; visible?: boolean }) {
+  const [preset] = useState(example.objectivePreset);
+  const presetExample = useMemo(() => preset === example.objectivePreset ? example : exampleFor(preset), [example, preset]);
+  const emitLabEvent = useCallback((_event: LabEvent) => {
+    // A subscriber can consume lesson events here.
+  }, []);
   const [audio] = useState(() => new LabAudio());
   // The Lab stays mounted on other tabs; release the audio thread until it is shown again.
   useEffect(() => {
@@ -164,12 +199,12 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
   useEffect(() => { if (!visible) setAlgorithmOpen(false); }, [visible]);
   useEffect(() => { setSeenHints(loadSeenHints()); }, []);
   const { position: p, jump } = usePlayhead(stage, replay, intro);
-  const [history, setHistory] = useState(() => [...example.trials]);
+  const [history, setHistory] = useState(() => [...presetExample.trials]);
   const [settings, setSettings] = useState(explanationDefaults);
   const [focused, setFocused] = useState<number | null>(null);
   const [inspected, setInspected] = useState<number | null>(null);
   const canvas = usePlotSize();
-  const { width: W, height: H, bottom, lane, minimumPlotHeight, curveHeight: laneCurveHeight } = labLayout(canvas.width, canvas.height, (stage <= 5 ? 28 : 70) * Math.max(1, canvas.typeScale));
+  const { width: W, height: H, bottom, lane, minimumPlotHeight, curveHeight: laneCurveHeight }: LabGeometry = labLayout(canvas.width, canvas.height, (stage <= 5 ? 28 : 70) * Math.max(1, canvas.typeScale));
   const left = 40, right = W - 32;
   const scoring = clamp((p - 5) / 0.25) * (1 - clamp(p - 7));
   const project = clamp(p - 2) * (1 - clamp((p - 7) / 0.45));
@@ -183,13 +218,13 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
   const sx = (x: number) => left + (x + 5) / 10 * (right - left);
   const sy = (y: number) => bottom - y / 8 * (bottom - 35);
   const animating = Math.abs(p - stage) > 0.001;
-  const lessonExample = useMemo(() => ({ ...example, trials: history }), [example, history]);
+  const lessonExample = useMemo(() => ({ ...presetExample, trials: history }), [presetExample, history]);
   const data = useMemo(() => buildExplanation(lessonExample, settings), [lessonExample, settings]);
   const goodIds = new Set(data.partition.good.map((t) => t.trialId));
   const nextTrial = useMemo(() => evaluateExplanation(lessonExample, settings), [lessonExample, settings]);
   const visibleDrawn = Math.min(drawn, settings.candidates);
-  const activeIndex = inspected !== null && inspected < data.candidates.length ? inspected : data.selectedIndex;
-  const active = data.candidates[activeIndex];
+  const activeIndex = inspected !== null && inspected < data.candidates.length ? inspected : acquisitionRevealed ? data.selectedIndex : null;
+  const active = activeIndex === null ? null : data.candidates[activeIndex];
   const densityVisibility = clamp((p - 3) * 8) * (1 - clamp((p - 7) / 0.4));
   const weighting = clamp((p - 4) / 0.35);
   const stacking = ease(clamp((p - 4.3) / 0.25));
@@ -206,8 +241,10 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
   const ratioPlot = acquisitionPlot(data.logRatios, data.candidates.map((candidate) => candidate.score));
   const ratios = ratioPlot.curve;
   const ratioScale = laneCurveHeight;
-  const orderedCandidates = data.candidates.map((candidate, index) => ({ candidate, index }))
-    .sort((a, b) => Number(a.index === data.selectedIndex) - Number(b.index === data.selectedIndex));
+  const orderedCandidates = data.candidates.map((candidate, index) => ({ candidate, index }));
+  if (acquisitionRevealed) {
+    orderedCandidates.sort((a, b) => Number(a.index === data.selectedIndex) - Number(b.index === data.selectedIndex));
+  }
   // The first three queries have separate input, evaluation, and placement beats.
   const observationProgress = (index: number) => !intro && !initialComplete ? Number(index < chosen.length + autoShown) : index < 3
     ? clamp((p - index * 0.24) / 0.24)
@@ -216,7 +253,7 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
   const querying = history[queryingIndex];
   const shownObservation = querying ?? (stage === 1 ? history.find((trial) => trial.id === focused) : undefined);
   const queryProgress = querying ? observationProgress(queryingIndex) : 0;
-  const objectiveValues = useMemo(() => explanationGrid.map((x) => getObjective(example.objectivePreset).evaluate(x)), [example.objectivePreset]);
+  const objectiveValues = useMemo(() => explanationGrid.map((x) => getObjective(preset).evaluate(x)), [preset]);
   const truthVisibility = (intro ? Number(p >= 1) : Number(initialComplete)) * (1 - project);
   const kernelProgress = (id: number | null) => {
     if (!intro && stage === 4 && id !== null) return allKernels || placed.includes(id) ? 1 : 0;
@@ -259,7 +296,7 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
     String.raw`\begin{aligned}p(x\mid\mathcal D_{\mathrm{Bad}})&\approx ${badMath}(x)=${densityExpansion("Bad")}\\[6pt]p(x\mid\mathcal D_{\mathrm{Good}})&\approx ${goodMath}(x)=${densityExpansion("Good")}\end{aligned}`,
     String.raw`z_1,\ldots,z_M\sim ${goodMath}(x)`,
     compactLab ? String.raw`\begin{gathered}${acquisitionFormula}\\[6pt]${nextFormula}\end{gathered}` : String.raw`${acquisitionFormula},\qquad ${nextFormula}`,
-    p < 7.95 ? String.raw`y_{\mathrm{next}}=f(x_{\mathrm{next}})` : String.raw`(x_{\mathrm{next}},y_{\mathrm{next}})=(${nextTrial.x.toFixed(1)},${nextTrial.y.toFixed(1)})`,
+    p < 7.95 || !acquisitionRevealed ? String.raw`y_{\mathrm{next}}=f(x_{\mathrm{next}})` : String.raw`(x_{\mathrm{next}},y_{\mathrm{next}})=(${nextTrial.x.toFixed(1)},${nextTrial.y.toFixed(1)})`,
   ];
 
   const taskPending = !intro && ((stage === 1 && !initialComplete) || (stage === 4 && !allKernels) || (stage === 6 && drawn < settings.candidates));
@@ -313,6 +350,10 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
       return next.size === current.size ? current : next;
     });
   }, []);
+  function skipTutorial() {
+    markHintsSeen(labHintIds);
+    finishTasks(taskGuideIds);
+  }
   useEffect(() => {
     finishTasks(completedTaskGuides(guideContext));
   }, [finishTasks, guideContext]);
@@ -347,17 +388,16 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
     if (activeHint) shownHints.current.add(activeHint);
   }, [activeHint, seenHints, stage]);
   function pickAt(clientX: number, clientY: number) {
-    const matrix = canvas.ref.current?.getScreenCTM();
-    if (!matrix) return;
-    const point = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
+    const point = clientToPlot(canvas.ref.current, clientX, clientY);
+    if (!point) return;
     if (point.x >= left && point.x <= right && point.y >= 30 && point.y <= bottom + 20) {
       chooseInput((point.x - left) / (right - left) * 10 - 5);
     }
   }
   function splitAt(clientX: number, clientY: number) {
-    const matrix = canvas.ref.current?.getScreenCTM();
-    if (!matrix || animating) return;
-    const point = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
+    if (animating) return;
+    const point = clientToPlot(canvas.ref.current, clientX, clientY);
+    if (!point) return;
     if (point.x < left || point.x > right || point.y < 35 || point.y > bottom) return;
     applySplit((bottom - point.y) / (bottom - 35) * 8);
   }
@@ -366,19 +406,19 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
     preserveGuideFocus();
     setFocused(null);
     setSoundPromptDismissed(true);
-    setStage(2);
+    enterStage(2);
     audio.play("split", goodCount);
   }
   function applySplit(value: number) {
     const { gamma } = splitAtThreshold(history, value);
     setSettings((current) => ({ ...current, gamma }));
+    emitLabEvent({ type: "settingsChanged", patch: { gamma } });
     // The tap target persists in Split, so keyboard focus stays on the grid.
     confirmSplit(splitTrials(history, gamma).good.length);
   }
   function inspectSplitPoint(clientX: number, clientY: number) {
-    const matrix = canvas.ref.current?.getScreenCTM();
-    if (!matrix) return;
-    const point = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
+    const point = clientToPlot(canvas.ref.current, clientX, clientY);
+    if (!point) return;
     const distance = (trial: typeof history[number]) => Math.hypot(point.x - sx(trial.x), point.y - sy(trial.y));
     const nearest = history.reduce((best, trial) => distance(trial) < distance(best) ? trial : best);
     setFocused(distance(nearest) <= 14 * screenScale ? nearest.id : null);
@@ -390,14 +430,13 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
     const inputs = [...chosen, value];
     if (inputs.length === 3) preserveGuideFocus();
     setChosen(inputs); setInputX(value);
-    setHistory(completeInitialInputs(inputs, example.objectivePreset));
+    setHistory(completeInitialInputs(inputs, preset));
     setFocused(inputs.length);
   }
   function pickKernel(clientX: number, clientY: number) {
     if (animating) return;
-    const matrix = canvas.ref.current?.getScreenCTM();
-    if (!matrix) return;
-    const point = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
+    const point = clientToPlot(canvas.ref.current, clientX, clientY);
+    if (!point) return;
     // Touch targets can overlap on a narrow screen. Resolve to the nearest dot.
     const nearest = history.reduce((best, trial) => {
       const distance = (entry: typeof trial) => Math.hypot(point.x - sx(entry.x), point.y - (goodIds.has(entry.id) ? goodBase : badBase));
@@ -414,10 +453,16 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
       setPlaced((current) => [...current, id]);
     }
   }
+  function enterStage(nextStage: number) {
+    if (nextStage === stage) return;
+    setStage(nextStage);
+    emitLabEvent({ type: "stageEntered", stage: nextStage });
+  }
   function startLab() {
     sectionRef.current?.focus({ preventScroll: true });
-    setIntro(false); setStage(1); jump(1);
-    setHistory([...example.trials]);
+    emitLabEvent({ type: "lessonStarted", preset });
+    setIntro(false); enterStage(1); jump(1);
+    setHistory([...presetExample.trials]);
     setChosen([]); setAutoShown(0); setInitialComplete(true); setPlaced([]); setAllKernels(false); dispatchSampling({ type: "reset" });
     setFocused(null); setInspected(null);
   }
@@ -448,6 +493,7 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
     setInspected(null);
     if (patch.seed !== undefined) dispatchSampling({ type: "reset", revealed: stage === 7 ? settings.candidates : 0 });
     else if (patch.candidates !== undefined) dispatchSampling({ type: "resize", limit: patch.candidates, reveal: stage === 7 });
+    emitLabEvent({ type: "settingsChanged", patch });
   }
   function roll(rest = false) {
     if (animating || visibleDrawn >= settings.candidates) return;
@@ -457,6 +503,9 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
     dispatchSampling(action);
     audio.play("sample");
     setInspected(next - 1);
+    for (let index = visibleDrawn; index < next; index++) {
+      emitLabEvent({ type: "candidateSampled", index, x: data.candidates[index].params.x });
+    }
   }
   function preserveGuideFocus() {
     if (sectionRef.current?.querySelector(".lab-guide")?.contains(document.activeElement)) preserveLessonFocus();
@@ -476,28 +525,31 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
       if (stage === 4) setAllKernels(true);
       if (stage === 6) dispatchSampling({ type: "resize", limit: settings.candidates, reveal: true });
       if (stage === 1 && !initialComplete) {
-        setHistory(completeInitialInputs(chosen, example.objectivePreset));
+        setHistory(completeInitialInputs(chosen, preset));
         setInitialComplete(true);
       }
     }
     preserveLessonFocus();
     setInspected(null);
     if (stage === 8 && direction === 1) {
-      markHintsSeen(labHintIds);
-      finishTasks(taskGuideIds);
+      skipTutorial();
       setHistory((current) => [...current, nextTrial]);
+      emitLabEvent({ type: "trialEvaluated", trial: nextTrial });
       setRounds((current) => current + 1);
       setSplitConfirmed(false);
       dispatchSampling({ type: "reset" }); setPlaced([]); setAllKernels(false);
-      jump(1); setStage(1);
-    } else setStage((current) => journeyStops[Math.max(0, Math.min(journeyStops.length - 1, journeyStops.indexOf(current) + direction))]);
+      jump(1); enterStage(1);
+    } else {
+      const stop = journeyStops.findIndex((entry) => entry === stage);
+      enterStage(journeyStops[Math.max(0, Math.min(journeyStops.length - 1, stop + direction))]);
+    }
   }
   function replayStep() {
     if (intro || stage === 0 || animating || (taskPending && stage !== 4)) return;
     preserveLessonFocus();
     setFocused(null); setInspected(null);
     if (stage === 4) { setPlaced([]); setAllKernels(false); }
-    jump(journeyStops[journeyStops.indexOf(stage) - 1]); setReplay((value) => value + 1);
+    jump(journeyStops[journeyStops.findIndex((entry) => entry === stage) - 1]); setReplay((value) => value + 1);
   }
   function restart() {
     audio.stop();
@@ -505,8 +557,9 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
     resetHints();
     setSplitConfirmed(false);
     setIntro(true); setRounds(0); setChosen([]); setAutoShown(0); setInitialComplete(false); setPlaced([]); setAllKernels(false); dispatchSampling({ type: "reset" });
-    setHistory([...example.trials]); setSettings(explanationDefaults);
-    setFocused(null); setInspected(null); jump(0); setStage(0); setReplay((v) => v + 1);
+    setHistory([...presetExample.trials]); setSettings(explanationDefaults);
+    emitLabEvent({ type: "lessonReset", preset });
+    setFocused(null); setInspected(null); jump(0); enterStage(0); setReplay((v) => v + 1);
   }
   const pointStyle = (x: number, y: number, color: string, opacity = 1): CSSProperties => ({
     transform: `translate(${x}px, ${y}px)`, color, opacity,
@@ -546,7 +599,7 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
 
   const guideBubble = guideMessage && placement && <LabHintBubble message={guideMessage} phase={hintPhase} placement={placement} onDismiss={dismissGuide} />;
 
-  return <>{intro && <LabIntro trials={example.trials} nextX={nextTrial.x} objectivePreset={example.objectivePreset} onExplore={startLab} />}<section hidden={intro} ref={sectionRef} data-stage={stage} data-guide-region={guideRegion} data-hint={actionHint ?? undefined} className={`journey ${intro ? "journey-intro" : "journey-started"}  ${!intro && stage === 1 && !initialComplete ? "journey-picking" : ""}`} aria-label="Interactive TPE walkthrough" tabIndex={0} onKeyDown={(event) => {
+  return <>{intro && <LabIntro trials={presetExample.trials} nextX={nextTrial.x} objectivePreset={preset} onExplore={startLab} />}<section hidden={intro} ref={sectionRef} data-stage={stage} data-guide-region={guideRegion} data-hint={actionHint ?? undefined} className={`journey ${intro ? "journey-intro" : "journey-started"}  ${!intro && stage === 1 && !initialComplete ? "journey-picking" : ""}`} aria-label="Interactive TPE walkthrough" tabIndex={0} onKeyDown={(event) => {
     if (event.target instanceof HTMLSelectElement) return;
     if (event.key === "Escape" && guide && !event.defaultPrevented) {
       event.preventDefault();
@@ -595,17 +648,17 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
       </aside>
     </div><LabTutorialButton onReplay={resetHints} /><LabSoundControls enabled={soundState === "on"} pending={soundState === "pending"}
       error={soundState === "error" && !showSoundPrompt} onToggle={() => void toggleSound()} /></>, algorithmContainer) : null}
+    {/* lab-slot: hud */}
     <div className="journey-plot" style={{ minHeight: minimumPlotHeight }}>
     <svg ref={canvas.ref} onPointerMove={(event) => {
       if (intro || stage !== 1 || initialComplete) return;
-      const matrix = event.currentTarget.getScreenCTM();
-      if (!matrix) return;
-      const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+      const point = clientToPlot(event.currentTarget, event.clientX, event.clientY);
+      if (!point) return;
       setInputX(Math.round(Math.max(-5, Math.min(5, (point.x - left) / (right - left) * 10 - 5)) * 10) / 10);
     }} onClick={(event) => {
       if (stage !== 1 || intro || initialComplete || (event.target as Element).closest("[role=button]")) return;
       pickAt(event.clientX, event.clientY);
-    }} className="journey-canvas" style={{ "--chart-zoom": screenScale } as CSSProperties} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${stages[stage]}: ${stage === 0 ? 0 : !intro && !initialComplete ? chosen.length + autoShown : stage === 8 && !animating ? history.length + 1 : history.length} observations`}>
+    }} className="journey-canvas" style={{ "--chart-zoom": screenScale } as CSSProperties} viewBox={`0 0 ${W} ${H}`} role="group" aria-label={`${labStageNames[stage]}: ${stage === 0 ? 0 : !intro && !initialComplete ? chosen.length + autoShown : stage === 8 && !animating ? history.length + 1 : history.length} observations`}>
       <defs><clipPath id="journey-density-clip"><rect x={left} y="0" width={right - left} height={H + 20} /></clipPath></defs>
       <g className="journey-grid" opacity={(1 - project) * 0.3} aria-hidden="true">
         {[-4,-3,-2,-1,0,1,2,3,4].map((x) => <line key={x} x1={sx(x)} x2={sx(x)} y1="35" y2={bottom} />)}
@@ -710,7 +763,7 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
               <path d={path(priorValues, base, densityScale)} className="journey-prior-curve" />
               <text x={right - 8} y={base + 48} textAnchor="end">+ w₀ p₀(x)</text>
             </g>}
-            {stage === 7 && <g className="journey-inspection-probe" opacity={scoreVisibility}>
+            {stage === 7 && active && <g className="journey-inspection-probe" opacity={scoreVisibility}>
               <line x1={sx(active.params.x)} x2={sx(active.params.x)} y1={base} y2={base - Math.exp(row === 0 ? active.logL : active.logG) * densityScale} className="journey-probe" />
               <circle cx={sx(active.params.x)} cy={base - Math.exp(row === 0 ? active.logL : active.logG) * densityScale} r="4" fill="currentColor" />
             </g>}
@@ -721,20 +774,20 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
       <g className="journey-score-axis" opacity={clamp((p - 5) / 0.25)} aria-hidden={stage < 6}>
         <line x1={left} x2={right} y1={sampleBase} y2={sampleBase} />
         <g opacity={1 - evaluation}>
-        <path data-ratio-curve="true" d={path(ratios, sampleBase, ratioScale * scoreVisibility)} opacity={scoreVisibility} />
-        <text className="journey-acquisition-title" x={left} y={stage === 6 ? sampleBase - 40 : lane * 2 + 50}>{stage === 6 ? `Candidates zⱼ · M = ${settings.candidates}` : ratioPlot.logarithmic ? "Acquisition · log(1 + ℓ/g)" : "Acquisition α(x)"}</text>
+        {acquisitionRevealed && <path data-ratio-curve="true" d={path(ratios, sampleBase, ratioScale * scoreVisibility)} opacity={scoreVisibility} />}
+        {(stage === 6 || acquisitionRevealed) && <text className="journey-acquisition-title" x={left} y={stage === 6 ? sampleBase - 40 : lane * 2 + 50}>{stage === 6 ? `Candidates zⱼ · M = ${settings.candidates}` : ratioPlot.logarithmic ? "Acquisition · log(1 + ℓ/g)" : "Acquisition α(x)"}</text>}
         </g>
         {[-5,-4,-3,-2,-1,0,1,2,3,4,5].map((x) => <g key={x}><line x1={sx(x)} x2={sx(x)} y1={sampleBase} y2={sampleBase + 6} /><text x={sx(x)} y={sampleBase + 23} textAnchor="middle">{x}</text></g>)}
         <text x={W - 4 * screenScale} y={sampleBase - 8 * ui} textAnchor="end">x</text>
       </g>
       <g aria-hidden={stage < 6 || stage === 8} style={{ pointerEvents: stage === 6 || stage === 7 ? "auto" : "none" }}>
         {orderedCandidates.map(({ candidate, index: i }) => {
-          const isWinner = i === data.selectedIndex;
+          const isWinner = acquisitionRevealed && i === data.selectedIndex;
           const sampled = !intro ? Number(i < drawn) * clamp((p - 5) * 4) : i < 3 ? clamp((p - 5.25 - i * 0.18) / 0.18) : clamp((p - 5.79 - (i - 3) / Math.max(1, data.candidates.length - 3) * 0.12) / 0.09);
           const ratio = ratioPlot.candidates[i];
           let x = sx(candidate.params.x);
           let y = sampleBase;
-          y -= ratio * ratioScale * scoreVisibility;
+          if (acquisitionRevealed) y -= ratio * ratioScale * scoreVisibility;
           if (evaluation > 0 && isWinner) {
             const startY = bottom - ratio * ratioScale;
             if (evaluation < 0.2) y = mix(startY, bottom, ease(evaluation / 0.2));
@@ -750,11 +803,11 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
             </g>}
             {stage === 6 && inspected === i && <text className="journey-candidate-label" x="0" y="49" textAnchor="middle">z<tspan dy="0.27em" fontSize="73%">{i + 1}</tspan></text>}
             {isWinner && p >= 7 && <g className="journey-winner-halo" aria-hidden="true"><circle r="13" /><path d="M0,-24 L-5,-32 L5,-32 Z" /></g>}
-            <circle style={{ "--draw-offset": `${goodBase - Math.exp(candidate.logL) * densityScale - sampleBase}px` } as CSSProperties} className={`journey-candidate ${!intro && stage === 6 ? "journey-roll-in" : ""} ${isWinner && p >= 7 ? "winner" : ""}`} r={isWinner && p >= 7 ? 8 : 5} tabIndex={(stage === 6 || stage === 7) && !animating ? 0 : -1} role="button" aria-label={`Candidate z${i + 1} at x ${candidate.params.x.toFixed(1)}${stage >= 7 ? `, acquisition ${Math.exp(candidate.score).toPrecision(4)}${isWinner ? ", selected" : ""}` : ""}`} onClick={() => setInspected(i)} onFocus={() => setInspected(i)} onMouseEnter={() => setInspected(i)} onMouseLeave={() => setInspected(null)} onBlur={() => setInspected(null)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setInspected(i); } }} />
+            <circle style={{ "--draw-offset": `${goodBase - Math.exp(candidate.logL) * densityScale - sampleBase}px` } as CSSProperties} className={`journey-candidate ${!intro && stage === 6 ? "journey-roll-in" : ""} ${isWinner && p >= 7 ? "winner" : ""}`} r={isWinner && p >= 7 ? 8 : 5} tabIndex={(stage === 6 || stage === 7) && !animating ? 0 : -1} role="button" aria-label={`Candidate z${i + 1} at x ${candidate.params.x.toFixed(1)}${acquisitionRevealed && stage >= 7 ? `, acquisition ${Math.exp(candidate.score).toPrecision(4)}${isWinner ? ", selected" : ""}` : ""}`} onClick={() => setInspected(i)} onFocus={() => setInspected(i)} onMouseEnter={() => setInspected(i)} onMouseLeave={() => setInspected(null)} onBlur={() => setInspected(null)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setInspected(i); } }} />
           </g>;
         })}
       </g>
-      {p >= 7 && <g className="journey-next-input">
+      {acquisitionRevealed && p >= 7 && <g className="journey-next-input">
         <line x1={sx(nextTrial.x)} x2={sx(nextTrial.x)} y1={bottom} y2={stage === 8 ? sy(nextTrial.y) : bottom - ratioPlot.candidates[data.selectedIndex] * ratioScale} opacity={stage === 8 ? clamp((evaluation - 0.65) / 0.35) : 0.5} />
         {stage === 8 && evaluation > 0.85 && <g opacity={clamp((evaluation - 0.85) / 0.15)}>
           <line x1={sx(nextTrial.x)} x2={mix(sx(nextTrial.x), left, (evaluation - 0.85) / 0.15)} y1={sy(nextTrial.y)} y2={sy(nextTrial.y)} />
@@ -797,6 +850,7 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
         {activeTask === "split" && <circle className="journey-guide-ring" cx={sx(0)} cy={sy(data.partition.threshold)} r={16 * screenScale} aria-hidden="true" />}
       </g>}
     </svg>
+    {/* lab-slot: choose-overlay */}
     </div>
     {placement === "top" && guideBubble}
     {!intro && <div className="journey-task" aria-live="polite">
@@ -833,9 +887,10 @@ export default function StepExplanation({ example = fixedExample, algorithmConta
       <button className="journey-reset" aria-label="Restart walkthrough" title="Reset all observations and settings" onClick={restart}>Start over</button>
       <button className="journey-replay" aria-label="Replay current step" aria-disabled={intro || stage === 0 || animating || (taskPending && stage !== 4)} onClick={replayStep}>↻ Replay</button>
       <button className="journey-arrow" aria-label="Previous step" aria-disabled={stage === 0 || (rounds === 0 && animating)} onClick={() => move(-1)}>←</button>
-      <span aria-live="polite">{stages[stage]}</span>
+      <span aria-live="polite">{labStageNames[stage]}</span>
       <button className="journey-arrow" aria-label={stage === 8 ? "Continue with new observation" : "Next step"} title={stage === 8 ? "Continue with new observation" : "Next step"} aria-disabled={intro || (stage === 1 || (rounds === 0 && (animating || taskPending)))} onClick={() => move(1)}>→</button>
     </nav>
+    {/* lab-slot: coach-dock */}
     {guideBubble && <div className="lab-guide-scrim" aria-hidden="true" onClick={() => dismissGuide(false)} />}
     {placement === "bottom" && guideBubble}
   </section></>;
