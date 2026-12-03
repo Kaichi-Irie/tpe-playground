@@ -31,7 +31,8 @@
 .journey-controls { flex: 0 0 100px; padding: 4px 20px 0; }
 .journey-controls fieldset { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 32px; flex-wrap: wrap; border: 0; padding: 0; margin: 0; min-height: 44px; }
 .journey-controls fieldset:disabled { opacity: .45; }
-.journey-canvas, .journey-heading, .journey-controls label {
+.journey-canvas, .journey-heading, .journey-controls label,
+.journey-navigation, .journey-coach-dock, .journey-task {
   -webkit-user-select: none;
   user-select: none;
 }
@@ -467,7 +468,7 @@
 /* Fill the space below the header. If the plot reaches its readable minimum,
    let the lesson grow so the controls and navigation remain reachable. */
 .journey { height: auto; min-height: calc(100dvh - var(--app-header-height, 56px)); }
-.journey-plot { position: relative; flex: 1 0 auto; width: 100%; }
+.journey-plot { position: relative; flex: 1 0 auto; width: 100%; min-height: var(--journey-plot-min-height); }
 .journey .journey-plot .journey-canvas { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; }
 .journey-split-target { cursor: crosshair; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .journey-split-target:focus-visible { outline: none; }
@@ -602,7 +603,7 @@
     grid-column: span 2;
     grid-template-columns: subgrid;
   }
-  .journey[data-stage="5"] .journey-weight select { min-height: 44px; }
+  .journey-weight select { height: 40px; padding-block: 0; line-height: normal; }
   .journey .journey-controls fieldset:empty { display: none; }
   .lab-curve-caption { min-height: 0; }
   /* The Observe task and navigation also make room for the bottom coachmark. */
@@ -675,11 +676,11 @@
   flex: none;
   display: grid;
   align-items: center;
-  block-size: 62px;
-  padding: 4px 8px;
+  block-size: 50px;
+  padding: 1px 8px;
 }
 @media (max-width: 600px) {
-  .journey-coach-dock { block-size: 86px; }
+  .journey-coach-dock { block-size: 86px; padding-block: 4px; }
 }
 
 /* === lab-section: tactile === */
@@ -721,3 +722,12 @@
 }
 
 /* === lab-section: hud === */
+
+@media (min-width: 801px) and (min-height: 700px) {
+  /* Let the plot fill the viewport below the chrome, with a readable floor. */
+  .journey-plot { min-height: 260px; }
+  .journey .journey-heading { padding-bottom: 4px; }
+  .journey[data-stage="6"] .journey-task { min-height: 82px; padding-block: 4px; }
+  .journey .journey-controls fieldset { min-height: 44px; }
+  .journey .journey-navigation { flex-basis: 46px; }
+}

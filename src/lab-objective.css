@@ -54,6 +54,10 @@
   outline-offset: 2px;
 }
 
+@media (max-width: 800px) {
+  .lab-objective-picker select { height: 40px; padding-block: 0; line-height: normal; }
+}
+
 @media (max-width: 480px) {
   .lab-objective-toolbar { padding-inline: 8px; }
 }

@@ -1,4 +1,6 @@
 .lab-stepper {
+  -webkit-user-select: none;
+  user-select: none;
   width: min(54%, 36rem);
   min-width: 0;
 }
