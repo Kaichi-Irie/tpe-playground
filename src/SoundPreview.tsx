@@ -9,6 +9,12 @@ import "./sound-preview.css";
 // comparing sounds side by side. Excluded from production builds.
 const trials = fixedExample.trials;
 const byX = [...trials].sort((a, b) => a.x - b.x);
+const cueButtons = [
+  ["predictHit", "Prediction hit"],
+  ["predictMiss", "Prediction miss"],
+  ["newBest", "New best"],
+  ["splitHover", "Split hover"],
+] as const;
 
 function SoundPreview() {
   const [audio] = useState(() => new LabAudio());
@@ -122,6 +128,13 @@ function SoundPreview() {
         {[0, 5, 10].map((value) => <button key={value} onClick={() => void sequence([() => { setPrior(value); audio.auditionAlpha(value); setStatus(`Prior · α = ${value}`); }], 0)}>α = {value}</button>)}
         {/* Each step extends the same chord; it fades 450 ms after the last one. */}
         <button onClick={() => void sequence(Array.from({ length: 41 }, (_, i) => () => playAlpha(i / 4)), 80)}>0 → 10 をスイープ</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="feedback-heading">
+      <h2 id="feedback-heading">Lab feedback</h2>
+      <div className="lab-sound-controls">
+        {cueButtons.map(([sound, label]) => <button key={sound} onClick={() => void sequence([() => { audio.play(sound); setStatus(label); }], 0)}>{label}</button>)}
       </div>
     </section>
 
