@@ -3,7 +3,7 @@ import { bandwidthRules, type BandwidthRule } from "./model/tpe/bandwidth";
 import type { WeightStrategy } from "./model/tpe/types";
 import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
-import { SamplerSettingsShell } from "./SamplerSettingsShell";
+import { SamplerSettingsShell, type TuneControls } from "./SamplerSettingsShell";
 import type { ShareExperiment } from "./shareSearch";
 import { applyOptunaPreset, bandwidthRange, candidateCounts, gammaRange, matchesOptunaPreset, priorWeights, startupTrialCounts, weightOptions, type ModelSettings } from "./searchSettings";
 
@@ -21,7 +21,7 @@ const bandwidthLabels: Record<BandwidthRule, string> = {
   optuna: "Optuna",
 };
 
-interface Props {
+interface Props extends TuneControls {
   children?: ReactNode;
   disableEi?: boolean;
   status?: ReactNode;
@@ -39,7 +39,7 @@ interface Props {
   guide?: { id: "gamma" | "bandwidth"; describedBy: string };
 }
 
-export function ModelSettingsPanel({ children, status, experiment, defaultSettings, onChange, seed, onNewSeed, trialLimit, widths, domainWidth, idSuffix = "", labelPrefix = "", className = "", guide, disableEi = false }: Props) {
+export function ModelSettingsPanel({ children, status, experiment, defaultSettings, onChange, seed, onNewSeed, trialLimit, widths, domainWidth, idSuffix = "", labelPrefix = "", className = "", guide, disableEi = false, ...tune }: Props) {
   const { settings } = experiment;
   const { gamma, bandwidth, priorWeight, startupTrials, candidates, weights } = settings;
   const bandwidthRule = settings.bandwidthRule ?? "constant";
@@ -66,6 +66,7 @@ export function ModelSettingsPanel({ children, status, experiment, defaultSettin
     ? `${widthText}, good KDE` : "Available when Good has observations";
   return (
     <SamplerSettingsShell
+      {...tune} liveSummary={`γ ${Math.round(gamma * 100)}% · ${bandwidthRule === "constant" ? `h ${widthText}` : bandwidthLabels[bandwidthRule]}`}
       experiment={experiment}
       seed={seed}
       seedLabel={`${labelPrefix}Search seed`}

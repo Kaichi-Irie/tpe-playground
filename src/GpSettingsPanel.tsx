@@ -5,14 +5,14 @@ import {
 } from "./gpSettings";
 import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
-import { SamplerSettingsShell } from "./SamplerSettingsShell";
+import { SamplerSettingsShell, type TuneControls } from "./SamplerSettingsShell";
 import type { ShareExperiment } from "./shareSearch";
 
 const m = (tex: string) => <HelpMath inline tex={tex} />;
 const kernelMath = String.raw`\begin{array}{ll}\text{Matérn 5/2}&(1 + \sqrt{5}\,r + \tfrac{5}{3}r^2)e^{-\sqrt{5}\,r}\\[2pt]\text{RBF}&e^{-r^2/2}\end{array}`;
 const acquisitionMath = String.raw`\begin{array}{ll}\text{UCB (LCB)}&-\mu(x) + \beta\,\sigma(x)\\[2pt]\text{EI}&\mathbb{E}[\max(0,\,y^* - f(x) - \xi\,\sigma_y)]\end{array}`;
 
-interface Props {
+interface Props extends TuneControls {
   experiment: Extract<ShareExperiment, { sampler: "gp" }>;
   resolvedLengthScale: number;
   onChange: (settings: GpSettings) => void;
@@ -26,7 +26,7 @@ interface Props {
   seekHelpId?: string;
 }
 
-export function GpSettingsPanel({ experiment, resolvedLengthScale, onChange, seed, onNewSeed, trialLimit, children, status, seedLabel = "Search seed", className, seekHelpId }: Props) {
+export function GpSettingsPanel({ experiment, resolvedLengthScale, onChange, seed, onNewSeed, trialLimit, children, status, seedLabel = "Search seed", className, seekHelpId, ...tune }: Props) {
   const id = useId();
   const settings = experiment.gpSettings;
   const auto = settings.lengthScaleRule === "auto";
@@ -36,6 +36,7 @@ export function GpSettingsPanel({ experiment, resolvedLengthScale, onChange, see
   const lengthScaleText = auto ? `Auto · ${resolvedLengthScale.toFixed(2)}` : settings.lengthScale.toFixed(2);
   const lengthScaleValue = auto ? resolvedLengthScale : settings.lengthScale;
   return <SamplerSettingsShell
+    {...tune} liveSummary={`ℓ ${lengthScaleValue.toFixed(2)} · ${ucb ? "β" : "ξ"} ${exploreValue.toFixed(ucb ? 1 : 2)}`}
     experiment={experiment} seed={seed} seedLabel={seedLabel} onNewSeed={onNewSeed} className={className}
     isDefault={matchesGpDefaults(settings)} onReset={() => onChange(gpDefaults)}
     isOptunaPreset={matchesOptunaGpPreset(settings)} onOptunaPreset={() => onChange(applyOptunaGpPreset(settings))}
