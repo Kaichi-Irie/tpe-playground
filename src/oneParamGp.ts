@@ -1,3 +1,4 @@
+import { matchingGpProposal, type GpPreview } from "./gpPreview";
 import { fitGp, proposeGp } from "./model/gp/engine";
 import type { FittedGpModel, GpPrediction, GpProposalTrace } from "./model/gp/types";
 import { advanceHistory } from "./model/history";
@@ -26,10 +27,14 @@ export function proposeOneParamGp(trials: readonly Trial[], seed: number, settin
   return { method: trace.method, x: trace.selected.x, trace };
 }
 
-export function moveOneParamGpPlayback(state: OneParamGpPlayback, next: number, seed: number, settings: GpSettings, objectivePreset: ObjectivePreset): OneParamGpPlayback {
+export function moveOneParamGpPlayback(
+  state: OneParamGpPlayback, next: number, seed: number, settings: GpSettings, objectivePreset: ObjectivePreset,
+  preview?: GpPreview<Trial, OneParamGpProposal>,
+): OneParamGpPlayback {
+  const proposal = matchingGpProposal(preview, state.trials, next, seed, settings, objectivePreset);
   const { evaluate } = getObjective(objectivePreset);
   return advanceHistory(state.trials, state.proposals, next, trialLimit,
-    (past) => proposeOneParamGp(past, seed, settings, objectivePreset),
+    (past) => proposal ?? proposeOneParamGp(past, seed, settings, objectivePreset),
     (proposal, id) => ({ id, x: proposal.x, y: evaluate(proposal.x) }));
 }
 

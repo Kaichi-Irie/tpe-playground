@@ -1,7 +1,8 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import * as linalg from "./model/gp/linalg";
 import { gpDefaults } from "./gpSettings";
 import { seekPlayback } from "./seekPlayback";
-import { buildTwoParamGpView, emptyTwoParamGpPlayback, moveTwoParamGpPlayback, proposeTwoParamGp } from "./twoParamGp";
+import { buildTwoParamGpView, prepareTwoParamGpView, emptyTwoParamGpPlayback, moveTwoParamGpPlayback, proposeTwoParamGp } from "./twoParamGp";
 import { getTwoParamObjective, twoParamTrialLimit } from "./twoParamProblem";
 
 const settings = { ...gpDefaults, startupTrials: 2 };
@@ -68,4 +69,59 @@ it("matches an uninterrupted run when seeking and leaves the input unchanged whe
   expect(await seek(async () => controller.abort())).toBeNull();
   expect(start.trials).toHaveLength(2);
   expect(start.proposals).toHaveLength(2);
+});
+
+it("reuses only a matching single-step preview and preserves fixed-seed playback", () => {
+  const seed = 42;
+  const objectivePreset = "quadratic" as const;
+  const start = moveTwoParamGpPlayback(emptyTwoParamGpPlayback(), 3, seed, settings, objectivePreset);
+  const proposal = proposeTwoParamGp(start.trials, seed, settings);
+  const preview = { trials: start.trials, objectivePreset, proposal };
+  const expected = moveTwoParamGpPlayback(start, 4, seed, settings, objectivePreset);
+  const spy = vi.spyOn(linalg, "choleskyDecompose");
+  try {
+    expect(moveTwoParamGpPlayback(start, 4, seed, settings, objectivePreset, preview)).toEqual(expected);
+    expect(spy).not.toHaveBeenCalled();
+    const continued = moveTwoParamGpPlayback(expected, 5, seed, settings, objectivePreset);
+    const nextPreview = { trials: expected.trials, objectivePreset, proposal: proposeTwoParamGp(expected.trials, seed, settings) };
+    spy.mockClear();
+    expect(moveTwoParamGpPlayback(expected, 5, seed, settings, objectivePreset, nextPreview)).toEqual(continued);
+    expect(spy).not.toHaveBeenCalled();
+
+    const stale = { ...preview, trials: start.trials.map((trial, index) => index === 0 ? { ...trial, value: trial.value + 1 } : trial) };
+    const cases = [
+      { seed, settings, preview: stale },
+      { seed, settings, preview: { ...preview, trials: [...start.trials] } },
+      { seed: seed + 1, settings, preview },
+      { seed, settings: { ...settings, beta: settings.beta + 1 }, preview },
+      { seed, settings: { ...settings, noise: settings.noise * 2 }, preview },
+      { seed, settings: { ...settings, lengthScale: settings.lengthScale + 1 }, preview },
+      { seed, settings: { ...settings, startupTrials: settings.startupTrials + 1 }, preview },
+      { seed, settings, preview: { ...preview, objectivePreset: "multimodal" } },
+    ];
+    for (const test of cases) {
+      const normal = moveTwoParamGpPlayback(start, 4, test.seed, test.settings, objectivePreset);
+      spy.mockClear();
+      expect(moveTwoParamGpPlayback(start, 4, test.seed, test.settings, objectivePreset, test.preview)).toEqual(normal);
+      expect(spy).toHaveBeenCalled();
+    }
+    spy.mockClear();
+    const multi = moveTwoParamGpPlayback(start, 5, seed, settings, objectivePreset);
+    const count = spy.mock.calls.length;
+    spy.mockClear();
+    expect(moveTwoParamGpPlayback(start, 5, seed, settings, objectivePreset, preview)).toEqual(multi);
+    expect(spy).toHaveBeenCalledTimes(count);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it("matches a fresh surface after rescoring the same fit", () => {
+  const { trials } = moveTwoParamGpPlayback(emptyTwoParamGpPlayback(), 3, 42, settings, "quadratic");
+  const score = prepareTwoParamGpView(trials, settings, "quadratic");
+  const first = score(settings);
+  const edited = { ...settings, beta: 0 };
+  const next = score(edited);
+  expect(next.grid).not.toEqual(first.grid);
+  expect(next.grid).toEqual(buildTwoParamGpView(trials, edited, "quadratic").grid);
 });

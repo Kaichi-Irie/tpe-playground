@@ -1,3 +1,4 @@
+import { matchingGpProposal, type GpPreview } from "./gpPreview";
 import { gpDefaults, type GpSettings, type GpTrainingSettings, type GpScoringSettings } from "./gpSettings";
 import { fitGp, proposeGp } from "./model/gp/engine";
 import type { FittedGpModel, GpPrediction, GpProposalTrace } from "./model/gp/types";
@@ -32,15 +33,14 @@ export function proposeTwoParamGp(
 }
 
 export function moveTwoParamGpPlayback(
-  state: TwoParamGpPlayback,
-  next: number,
-  seed = twoParamDefaultSeed,
-  settings = gpDefaults,
+  state: TwoParamGpPlayback, next: number, seed = twoParamDefaultSeed, settings = gpDefaults,
   objectivePreset?: TwoParamObjectivePreset,
+  preview?: GpPreview<TwoParamTrial, TwoParamGpProposal>,
 ): TwoParamGpPlayback {
+  const proposal = matchingGpProposal(preview, state.trials, next, seed, settings, objectivePreset);
   const { evaluate } = getTwoParamObjective(objectivePreset);
   return advanceHistory(state.trials, state.proposals, next, twoParamTrialLimit,
-    (past) => proposeTwoParamGp(past, seed, settings),
+    (past) => proposal ?? proposeTwoParamGp(past, seed, settings),
     ({ x1, x2 }, id) => ({ id, x1, x2, value: evaluate(x1, x2), constraints: [], violation: 0 }));
 }
 

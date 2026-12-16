@@ -3,7 +3,8 @@ import { seekPlayback } from "./seekPlayback";
 import { seekTwoParamPlayback } from "./seekTwoParamPlayback";
 import { defaultPlaybackSpeed, type PlaybackSpeed } from "./playbackSpeed";
 import type { GpSettings } from "./gpSettings";
-import { emptyTwoParamGpPlayback, moveTwoParamGpPlayback } from "./twoParamGp";
+import type { GpPreview } from "./gpPreview";
+import { emptyTwoParamGpPlayback, moveTwoParamGpPlayback, type TwoParamGpProposal } from "./twoParamGp";
 import { constrainSettings } from "./searchSettings";
 import { readPlay3DSharedSearch, type SharedSearch } from "./shareSearch";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -113,6 +114,7 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
     [seed, mode, searchSettings]);
   const moveCmaEs = useCallback((current: typeof cmaEsPlayback, target: number) => moveTwoParamCmaEsPlayback(current, target, seed, cmaEsSettings, objectivePreset),
     [seed, cmaEsSettings, objectivePreset]);
+  const gpPreview = useRef<GpPreview<TwoParamTrial, TwoParamGpProposal> | undefined>(undefined);
   const moveGp = useCallback((current: typeof gpPlayback, target: number) => moveTwoParamGpPlayback(current, target, seed, gpSettings, objectivePreset),
     [seed, gpSettings, objectivePreset]);
   useEffect(() => {
@@ -120,12 +122,15 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
     if (complete) { setPlaying(false); return; }
     const timer = window.setTimeout(() => {
       if (isCmaEs || compare.includes("cmaes")) setCmaEsPlayback((current) => moveCmaEs(current, step + 1));
-      if (isGp || compare.includes("gp")) setGpPlayback((current) => moveGp(current, step + 1));
+      if (isGp || compare.includes("gp")) {
+        const preview = gpPreview.current;
+        setGpPlayback((current) => moveTwoParamGpPlayback(current, step + 1, seed, gpSettings, objectivePreset, preview));
+      }
       if (sampler === "tpe" || compare.includes("tpe")) setPlayback((current) => moveTpe(current, step + 1));
       setInspection("");
     }, 1000 / playbackSpeed);
     return () => window.clearTimeout(timer);
-  }, [playing, playbackSpeed, complete, step, sampler, isCmaEs, isGp, compare, unsupported, moveTpe, moveCmaEs, moveGp, setInspection]);
+  }, [playing, playbackSpeed, complete, step, sampler, isCmaEs, isGp, compare, unsupported, moveTpe, moveCmaEs, seed, gpSettings, objectivePreset, setInspection]);
 
   function moveRuns(next: number, ids: readonly CompareSamplerId[], onComplete?: () => void, resetCmaEs = false) {
     const immediate: (() => void)[] = [];
@@ -140,7 +145,8 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
     }
     if (ids.includes("tpe")) queue(playback, setPlayback, moveTpe,
       (signal) => seekTwoParamPlayback(playback, next, seed, mode, searchSettings, signal));
-    if (ids.includes("gp")) queue(gpPlayback, setGpPlayback, moveGp,
+    if (ids.includes("gp")) queue(gpPlayback, setGpPlayback,
+      (current, target) => moveTwoParamGpPlayback(current, target, seed, gpSettings, objectivePreset, gpPreview.current),
       (signal) => seekPlayback(gpPlayback, (state) => state.step, next, twoParamSettings.count, moveGp, signal));
     if (ids.includes("cmaes")) {
       const from = resetCmaEs ? emptyTwoParamCmaEsPlayback() : cmaEsPlayback;
@@ -223,7 +229,7 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
 
   return {
     sampler, compare, mode, seed, objectivePreset, constraintPreset, settings, searchSettings, gpSettings, cmaEsSettings,
-    activePlayback, step, tpeStep: playback.trials.length, complete, unsupported, comparedTrials,
+    gpPreview, activePlayback, step, tpeStep: playback.trials.length, complete, unsupported, comparedTrials,
     changeSampler, changeCompare, changeConstraint, changeMode, changeObjective, newSeed,
     editTpeSettings, editGpSettings, editCmaEsSettings, cancelSeek,
     controls: {
