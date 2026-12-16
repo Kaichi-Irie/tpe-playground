@@ -56,7 +56,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
   const [inspection, setInspection] = useState("");
   const search = usePlay3DSearch(sharedSettings, setInspection);
   const {
-    sampler, compare, mode, seed, objectivePreset, constraintPreset, settings, searchSettings, gpSettings, cmaEsSettings,
+    sampler, compare, mode, seed, objectivePreset, constraintPreset, settings, searchSettings, gpSettings, cmaEsSettings, cmaEsDraft,
     activePlayback, step, complete, unsupported, comparedTrials, controls,
     changeCompare, newSeed, editGpSettings, editCmaEsSettings, cancelSeek,
   } = search;
@@ -249,7 +249,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
 
     <h2 id="play-3d-heading" className="sr-only">Explore two dimensions</h2>
     {isCmaEs ? <CmaEsSettingsPanel {...overlays.tune} experiment={{ page: "play-3d", sampler, preset: objectivePreset, constraint: constraintPreset, cmaEsSettings, compare }}
-      onChange={editCmaEsSettings} seed={seed} onNewSeed={newSeed} status={cmaEsStatus}>{experimentSettings}</CmaEsSettingsPanel>
+      draftSettings={cmaEsDraft} onChange={editCmaEsSettings} seed={seed} onNewSeed={newSeed} status={cmaEsStatus}>{experimentSettings}</CmaEsSettingsPanel>
     : isGp ? <GpSettingsPanel {...overlays.tune} experiment={{ page: "play-3d", sampler, preset: objectivePreset, constraint: constraintPreset, gpSettings, compare }}
       seedLabel="Play 3D Search seed" seekHelpId="trial-seek-help-play-3d"
       resolvedLengthScale={gpModel?.resolvedLengthScale ?? gpSettings.lengthScale} onChange={editGpSettings}

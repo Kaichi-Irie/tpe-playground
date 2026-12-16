@@ -96,3 +96,65 @@ array when observations change. Acquisition, β, ξ and the startup threshold
 can change independently. `withScoring` shares the training factors while
 giving the scored model the same snapshot and proposal provenance as a fresh
 fit. Play 2D also keeps the posterior draws for its grid and sample seed.
+
+Play 2D uses `prepare` to condition its display points once for each fit and
+grid. Play 3D shares a lazy 25 × 25 table of posterior means and standard
+deviations between `predictLattice` and proposal search. Both use the
+optimizer's coordinate arithmetic and iteration order. The display regression
+test compares the former grid to the new one within an absolute tolerance of
+1e-10 on its fixed fixture. Random candidates, refinement and arbitrary
+queries still evaluate the requested points directly.
+
+## Playback regression checks
+
+Run `npm run check`, then `npm run preview`. Use a foreground tab under
+`/tpe-playground/` to exercise React cleanup and the bundled module worker.
+
+1. In both Play views choose GP, seed 42, Multimodal and 100 startup trials.
+   Move to 196. Seek to 200 and press Cancel while the status is pending.
+   Verify that trial 196 remains visible. Repeat and let the run finish.
+2. Reset, then retarget 200 → 150 → 12 before either long seek finishes.
+   Check that only trial 12 commits. Start another long seek, navigate to
+   About and return using the plain Play route. Play 2D retains trial 12.
+   Play 3D unmounts and starts a fresh run at trial zero.
+3. In Play 3D with CMA-ES, seek to 200. Change the population size, then
+   cancel. The controls and history should return to the committed values.
+   Set the population to 12, 10 and 8 in quick succession. The final run
+   should use 8. While a replay is pending, share links use committed settings.
+4. In Play 3D with TPE and the disk constraint, seek to 100. Open Performance,
+   close it during alternate-history catch-up, rewind to 3 and reopen it.
+   Pin trial 2, then rewind to 1. Verify the pin clears and the panel shows
+   only the current prefix.
+
+### Local measurements for #156–#161
+
+These are diagnostic observations on macOS, without CI timing thresholds.
+The Node 22.14 measurements used the median of 11 runs after two warmups.
+For each dimension, generate 200 Multimodal trials with seed 42 and
+`startupTrials: 200`, then fit with `gpDefaults` (automatic length scale).
+For rescoring, reuse the prepared view and change β by 0.1 each round.
+For combined timing, start each round with a fresh fit, read the grid and
+call `fitted.propose(42)`. Exclude training and browser rendering.
+
+| Operation | c390cc2 | With prediction reuse and shared lattice |
+| --- | ---: | ---: |
+| Play 2D rescore, 501 points | 11.19 ms | 0.07 ms |
+| Play 3D rescore, 625 points | 18.79 ms | 0.17 ms |
+| Play 3D grid and proposal | 50.66 ms | 32.68 ms |
+
+For CMA-ES, rebuilding 200 trials from empty with population 8 and seed 42
+took 15.79 ms synchronously. With `seekPlayback`, the median longest chunk
+was 1.17 ms and total elapsed time was 44.09 ms. Measure chunks from the
+first move through the last move between yields. The total includes timer
+delays, which allow other tasks to run.
+
+A foreground Brave run (Chromium 159) used the production build and the
+first two sequences above. An 8 ms timer sampled the playback slider's
+accessible value. Each row reports one cancellation and one completed
+seek. The polling gaps include main-thread work to update the view.
+Play 3D may render its deferred scene after the slider commits.
+
+| View | Cancel requested after | Prior trial visible within | 196 → 200 elapsed | Longest polling gap |
+| --- | ---: | ---: | ---: | ---: |
+| Play 2D | 70 ms | 10 ms | 286 ms | 68 ms |
+| Play 3D | 66 ms | 10 ms | 403 ms | 12 ms |

@@ -1,8 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { seekPlayback } from "./seekPlayback";
 import { buildTwoParamCmaEsView, emptyTwoParamCmaEsPlayback, matchesOptunaCmaEsPreset, moveTwoParamCmaEsPlayback, optunaCmaEsPreset, twoParamCmaEsDefaults } from "./twoParamCmaEs";
 import { getTwoParamObjective, twoParamSettings, type TwoParamObjectivePreset } from "./twoParamTpe";
 
 describe("two-parameter CMA-ES", () => {
+  it("matches synchronous replay when cooperatively seeking", async () => {
+    vi.useFakeTimers();
+    try {
+      const settings = { sigma0: 2.25, populationSize: 8, x0: { x1: -1, x2: 2 } };
+      const move = (state: ReturnType<typeof emptyTwoParamCmaEsPlayback>, step: number) =>
+        moveTwoParamCmaEsPlayback(state, step, 42, settings, "multimodal");
+      const result = seekPlayback(emptyTwoParamCmaEsPlayback(), (state) => state.trials.length, 200, 200, move, new AbortController().signal);
+      await vi.runAllTimersAsync();
+      expect(await result).toEqual(move(emptyTwoParamCmaEsPlayback(), 200));
+    } finally { vi.useRealTimers(); }
+  });
   it("starts with the Optuna-inspired defaults and its initial normal density", () => {
     expect(twoParamCmaEsDefaults).toEqual({ sigma0: 1.67, populationSize: 6, x0: { x1: 0, x2: 0 } });
     expect(matchesOptunaCmaEsPreset(twoParamCmaEsDefaults)).toBe(true);

@@ -1,6 +1,6 @@
 import { matchingGpProposal, type GpPreview } from "./gpPreview";
 import { gpDefaults, type GpSettings, type GpTrainingSettings, type GpScoringSettings } from "./gpSettings";
-import { fitGp, proposeGp } from "./model/gp/engine";
+import { fitGp, gpLatticeCoordinates, gpLatticeSize, proposeGp } from "./model/gp/engine";
 import type { FittedGpModel, GpPrediction, GpProposalTrace } from "./model/gp/types";
 import { advanceHistory } from "./model/history";
 import { getTwoParamObjective, twoParamDefaultSeed, twoParamObservations, twoParamProblem, twoParamTrialLimit, type TwoParamObjectivePreset, type TwoParamTrial } from "./twoParamProblem";
@@ -65,7 +65,7 @@ export function prepareTwoParamGpView(
 }
 
 function twoParamGpView(
-  trials: readonly TwoParamTrial[], fitted: FittedGpModel | null, lengthScale: number, objectivePreset?: TwoParamObjectivePreset,
+  trials: readonly TwoParamTrial[], fitted: FittedGpModel | null, lengthScale: number, objectivePreset: TwoParamObjectivePreset | undefined,
 ) {
   const objective = getTwoParamObjective(objectivePreset);
   const evaluate = (x1: number, x2: number): GridPoint => ({
@@ -75,10 +75,12 @@ function twoParamGpView(
   let visualization: { grid: GridPoint[][]; scales: Record<"mean" | "uncertainty" | "acquisition", Scale> } | undefined;
   function getVisualization() {
     if (visualization) return visualization;
-    const resolution = 24;
-    const axes = twoParamProblem.parameters.map(({ low, high }) =>
-      Array.from({ length: resolution + 1 }, (_, i) => low + (high - low) * i / resolution));
-    const grid = fitted ? axes[0].map((x1) => axes[1].map((x2) => evaluate(x1, x2))) : [];
+    const grid: GridPoint[][] = [];
+    if (fitted) fitted.predictLattice().forEach((prediction, i) => {
+      const [x1, x2] = gpLatticeCoordinates(fitted.snapshot.problem.parameters, Math.floor(i / gpLatticeSize), i % gpLatticeSize);
+      if (i % gpLatticeSize === 0) grid.push([]);
+      grid[grid.length - 1].push({ x1, x2, objective: objective.evaluate(x1, x2), ...prediction });
+    });
     const points = grid.flat();
     const range = (field: keyof GpPrediction): Scale => {
       if (!points.length) return [0, 1];
