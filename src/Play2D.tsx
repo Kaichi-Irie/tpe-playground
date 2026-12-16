@@ -25,6 +25,7 @@ import { prepareOneParamGpView, emptyOneParamGpPlayback, keepOneParamGpObservati
 import { samplersForPage, type CompareSamplerId, type SamplerId } from "./samplers";
 import { usePlayOverlays } from "./usePlayOverlays";
 import { seekPlayback } from "./seekPlayback";
+import { seekOneParamGp } from "./gpSeek";
 
 const grid = Array.from({ length: 501 }, (_, i) => domain[0] + i / 50);
 const reversedGrid = [...grid].reverse();
@@ -122,8 +123,6 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
     moveOneParamGpPlayback(current, target, seed, gpSettings, objectivePreset,
       gpProposal && { trials: gpPlayback.trials, objectivePreset, proposal: gpProposal }),
   [seed, gpSettings, objectivePreset, gpProposal, gpPlayback.trials]);
-  const moveGp = useCallback((current: typeof gpPlayback, target: number) => moveOneParamGpPlayback(current, target, seed, gpSettings, objectivePreset),
-    [seed, gpSettings, objectivePreset]);
   const activeStartupTrials = isGp ? gpSettings.startupTrials : startupTrials;
   const [playing, setPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(defaultPlaybackSpeed);
@@ -199,7 +198,8 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
     const { signal } = controller;
     void Promise.all([
       seekTpe ? seekPlayback(playback, (state) => state.step, next, trialLimit, moveTpe, signal) : undefined,
-      seekGp ? seekPlayback(gpPlayback, (state) => state.step, next, trialLimit, moveGp, signal) : undefined,
+      // GP catch-up runs in a worker so cancellation can terminate an in-flight proposal.
+      seekGp ? seekOneParamGp({ state: gpPlayback, target: next, seed, settings: gpSettings, objectivePreset }, signal) : undefined,
     ]).then(([tpeResult, gpResult]) => {
       if (signal.aborted || tpeResult === null || gpResult === null) return;
       publish(tpeResult, gpResult);
@@ -212,7 +212,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
       seekController.current = null;
       setSeekTarget(null);
     });
-  }, [playback, gpPlayback, moveTpe, advanceGp, moveGp]);
+  }, [playback, gpPlayback, moveTpe, advanceGp, seed, gpSettings, objectivePreset]);
 
   const moveTo = useCallback((next: number) => {
     cancelSeek();

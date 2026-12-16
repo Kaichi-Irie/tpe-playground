@@ -1,6 +1,7 @@
 import type { TwoParamConstraintPreset } from "./twoParamConstraints";
 import { seekPlayback } from "./seekPlayback";
 import { seekTwoParamPlayback } from "./seekTwoParamPlayback";
+import { seekTwoParamGp } from "./gpSeek";
 import { defaultPlaybackSpeed, type PlaybackSpeed } from "./playbackSpeed";
 import type { GpSettings } from "./gpSettings";
 import type { GpPreview } from "./gpPreview";
@@ -115,8 +116,6 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
   const moveCmaEs = useCallback((current: typeof cmaEsPlayback, target: number) => moveTwoParamCmaEsPlayback(current, target, seed, cmaEsSettings, objectivePreset),
     [seed, cmaEsSettings, objectivePreset]);
   const gpPreview = useRef<GpPreview<TwoParamTrial, TwoParamGpProposal> | undefined>(undefined);
-  const moveGp = useCallback((current: typeof gpPlayback, target: number) => moveTwoParamGpPlayback(current, target, seed, gpSettings, objectivePreset),
-    [seed, gpSettings, objectivePreset]);
   useEffect(() => {
     if (!playing || unsupported) return;
     if (complete) { setPlaying(false); return; }
@@ -147,7 +146,8 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
       (signal) => seekTwoParamPlayback(playback, next, seed, mode, searchSettings, signal));
     if (ids.includes("gp")) queue(gpPlayback, setGpPlayback,
       (current, target) => moveTwoParamGpPlayback(current, target, seed, gpSettings, objectivePreset, gpPreview.current),
-      (signal) => seekPlayback(gpPlayback, (state) => state.step, next, twoParamSettings.count, moveGp, signal));
+      // GP catch-up runs in a worker so cancellation can terminate an in-flight proposal.
+      (signal) => seekTwoParamGp({ state: gpPlayback, target: next, seed, settings: gpSettings, objectivePreset }, signal));
     if (ids.includes("cmaes")) {
       const from = resetCmaEs ? emptyTwoParamCmaEsPlayback() : cmaEsPlayback;
       queue(from, setCmaEsPlayback, moveCmaEs,

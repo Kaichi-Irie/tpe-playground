@@ -1,5 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { ComparePicker } from "./ComparePicker";
 import { ProgressPlot, trialAtFraction } from "./ProgressPlot";
@@ -18,9 +18,38 @@ import { createShareUrl, readPlay2DSharedSearch, readPlay3DSharedSearch, readRou
 import { defaults, prior, searchDefaults, trialLimit } from "./oneParamTpe";
 import { objectivePresets } from "./objectives";
 import { twoParamDefaultModelSettings, twoParamObjectivePresets, twoParamSettings } from "./twoParamTpe";
+import { respondToGpSeek, type GpSeekRequest, type GpSeekResponse, type GpSeekWorker } from "./gpSeek";
 
 vi.mock("react", { spy: true });
 vi.mock("./Play3DCanvas", () => ({ Play3DCanvas: vi.fn(() => null) }));
+
+// Node has no module Worker. This controlled fake answers on a later task unless
+// a test holds replies to deliver, fail or drop them explicitly.
+class FakeGpSeekWorker implements GpSeekWorker {
+  static instances: FakeGpSeekWorker[] = [];
+  static hold = false;
+  onmessage: GpSeekWorker["onmessage"] = null;
+  onerror: GpSeekWorker["onerror"] = null;
+  onmessageerror: GpSeekWorker["onmessageerror"] = null;
+  request: GpSeekRequest | null = null;
+  terminated = false;
+  constructor() { FakeGpSeekWorker.instances.push(this); }
+  postMessage(request: GpSeekRequest) {
+    this.request = structuredClone(request);
+    if (!FakeGpSeekWorker.hold) setTimeout(() => this.reply(), 0);
+  }
+  terminate() { this.terminated = true; }
+  reply() {
+    if (!this.terminated) this.onmessage?.({ data: structuredClone(respondToGpSeek(this.request!)) } as MessageEvent<GpSeekResponse>);
+  }
+  fail(message: string) { this.onerror?.({ message, preventDefault() {} } as ErrorEvent); }
+}
+vi.stubGlobal("Worker", FakeGpSeekWorker);
+beforeEach(() => {
+  FakeGpSeekWorker.instances = [];
+  FakeGpSeekWorker.hold = false;
+});
+const lastGpWorker = () => FakeGpSeekWorker.instances.at(-1)!;
 
 const settings2D = { ...defaults, ...searchDefaults, priorWeight: prior.weight };
 const settings3D = { ...twoParamDefaultModelSettings, bandwidthRule: "constant" as const };
@@ -290,6 +319,37 @@ describe("Compare in Play", () => {
       await settle();
       const expected = stepped(10, ["gp", "random"]);
       expect(snapshot(render)).toEqual({ ...expected, targetStep: null });
+      expect(FakeGpSeekWorker.instances.filter(({ request }) => request?.target === 20).every(({ terminated }) => terminated)).toBe(true);
+    });
+
+    it("terminates a delayed GP worker on cancel and ignores its late reply", async () => {
+      const render = play2D();
+      propsOf(render(), ProgressComparison).onCompareChange?.(["gp", "random"]);
+      propsOf(render(), PlaybackControls).onMove(1);
+      const before = snapshot(render);
+      FakeGpSeekWorker.hold = true;
+      propsOf(render(), PlaybackControls).onMove(15);
+      const worker = lastGpWorker();
+      expect(worker.request).toMatchObject({ kind: "one-param", target: 15 });
+      const late = worker.onmessage!;
+      clickButton(render(), "Cancel");
+      expect(worker.terminated).toBe(true);
+      late({ data: respondToGpSeek(worker.request!) } as MessageEvent<GpSeekResponse>);
+      await settle();
+      expect(snapshot(render)).toEqual(before);
+    });
+
+    it("reports a GP worker error without publishing either history", async () => {
+      const render = play2D();
+      propsOf(render(), ProgressComparison).onCompareChange?.(["gp", "random"]);
+      const before = snapshot(render);
+      FakeGpSeekWorker.hold = true;
+      propsOf(render(), PlaybackControls).onMove(5);
+      lastGpWorker().fail("worker crashed");
+      await vi.waitFor(() => expect(snapshot(render).targetStep).toBeNull());
+      expect(lastGpWorker().terminated).toBe(true);
+      expect(renderToStaticMarkup(render())).toContain("Could not finish moving");
+      expect(snapshot(render)).toEqual(before);
     });
 
     it("catches up a newly focused or compared sampler cooperatively and cancels cleanly", async () => {
@@ -370,6 +430,67 @@ describe("Compare in Play", () => {
     expect(performance().compare).toEqual(["random"]);
     expect(propsOf(render(), PlaybackControls).step).toBe(0);
     assertNoOverlays();
+  });
+
+  describe("3D GP worker seeking", () => {
+    const play3D = () => renderStatefully(() => Play3D({ initialViewMode: "top" }));
+    const history = (render: ReturnType<typeof play3D>) => {
+      const tree = render();
+      const { comparedTrials } = propsOf(tree, Play3DPerformance);
+      return { step: propsOf(tree, PlaybackControls).step, targetStep: propsOf(tree, PlaybackControls).targetStep,
+        gp: comparedTrials?.find(({ id }) => id === "gp")?.trials };
+    };
+    const withGp = () => {
+      const render = play3D();
+      const [details] = findElements(render(), ({ props }) => props.className === "performance-monitor");
+      (details.props as React.DetailsHTMLAttributes<HTMLDetailsElement>).onToggle?.({ currentTarget: { open: true } } as React.ToggleEvent<HTMLDetailsElement>);
+      propsOf(render(), Play3DPerformance).onCompareChange?.(["gp", "random"]);
+      return render;
+    };
+    const inspection = (render: ReturnType<typeof play3D>) =>
+      findElements(render(), ({ props }) => props.className === "scene-inspection")[0].props.children;
+
+    it("publishes the worker GP history with TPE and matches single steps", async () => {
+      const stepped = withGp();
+      for (let step = 1; step <= 5; step++) propsOf(stepped(), PlaybackControls).onMove(step);
+      const render = withGp();
+      FakeGpSeekWorker.hold = true;
+      propsOf(render(), PlaybackControls).onMove(5);
+      expect(history(render)).toMatchObject({ step: 0, targetStep: 5, gp: [] });
+      expect(lastGpWorker().request).toMatchObject({ kind: "two-param", target: 5 });
+      lastGpWorker().reply();
+      await vi.waitFor(() => expect(history(render)).toMatchObject({ step: 5, targetStep: null }));
+      expect(lastGpWorker().terminated).toBe(true);
+      expect(history(render).gp).toHaveLength(5);
+      expect(history(render)).toEqual(history(stepped));
+    });
+
+    it("terminates a delayed GP worker on cancel and ignores its late reply", async () => {
+      const render = withGp();
+      propsOf(render(), PlaybackControls).onMove(1);
+      const before = history(render);
+      FakeGpSeekWorker.hold = true;
+      propsOf(render(), PlaybackControls).onMove(6);
+      const worker = lastGpWorker();
+      const late = worker.onmessage!;
+      clickButton(render(), "Cancel");
+      expect(worker.terminated).toBe(true);
+      late({ data: respondToGpSeek(worker.request!) } as MessageEvent<GpSeekResponse>);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(history(render)).toEqual(before);
+    });
+
+    it("reports a GP worker error without publishing any history", async () => {
+      const render = withGp();
+      const before = history(render);
+      FakeGpSeekWorker.hold = true;
+      propsOf(render(), PlaybackControls).onMove(4);
+      lastGpWorker().fail("worker crashed");
+      await vi.waitFor(() => expect(history(render).targetStep).toBeNull());
+      expect(lastGpWorker().terminated).toBe(true);
+      expect(inspection(render)).toBe("worker crashed");
+      expect(history(render)).toEqual(before);
+    });
   });
 });
 
