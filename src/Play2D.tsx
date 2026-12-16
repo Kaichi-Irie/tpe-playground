@@ -21,7 +21,7 @@ import { logTruncatedNormalPeak } from "./model/tpe/truncnorm";
 
 import { GpSettingsPanel } from "./GpSettingsPanel";
 import type { GpSettings } from "./gpSettings";
-import { buildOneParamGpView, emptyOneParamGpPlayback, keepOneParamGpObservations, moveOneParamGpPlayback, proposeOneParamGp } from "./oneParamGp";
+import { prepareOneParamGpView, emptyOneParamGpPlayback, keepOneParamGpObservations, moveOneParamGpPlayback, proposeOneParamGp } from "./oneParamGp";
 import { samplersForPage, type CompareSamplerId } from "./samplers";
 import { usePlayOverlays } from "./usePlayOverlays";
 import { seekPlayback } from "./seekPlayback";
@@ -253,7 +253,11 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
   const proposals = useMemo(() => playback.proposals.slice(0, playback.step), [playback]);
   const trials = isGp ? gpPlayback.trials : tpeTrials;
   const model = useMemo(() => buildOneParamView(tpeTrials, grid, priorWeight, { gamma, bandwidth, bandwidthRule, weights, startupTrials, candidates, objectivePreset }), [tpeTrials, priorWeight, gamma, bandwidth, bandwidthRule, weights, startupTrials, candidates, objectivePreset]);
-  const gpModel = useMemo(() => isGp ? buildOneParamGpView(gpPlayback.trials, grid, gpSettings, objectivePreset) : null, [isGp, gpPlayback, gpSettings, objectivePreset]);
+  const { kernel, noise, lengthScaleRule, lengthScale } = gpSettings;
+  const scoreGp = useMemo(() => isGp
+    ? prepareOneParamGpView(gpPlayback.trials, grid, { kernel, noise, lengthScaleRule, lengthScale }, objectivePreset)
+    : null, [isGp, gpPlayback.trials, kernel, noise, lengthScaleRule, lengthScale, objectivePreset]);
+  const gpModel = useMemo(() => scoreGp?.(gpSettings) ?? null, [scoreGp, gpSettings]);
   const proposal = useMemo(() => isGp || step === trialLimit ? undefined : playback.proposals[step] ?? (model.fitted && step >= startupTrials ? oneParamProposalFromTrace(model.fitted.propose(seed)) : proposeTrial(tpeTrials, seed, priorWeight, { gamma, bandwidth, bandwidthRule, weights, startupTrials, candidates, objectivePreset })), [isGp, step, playback.proposals, model.fitted, tpeTrials, seed, priorWeight, gamma, bandwidth, bandwidthRule, weights, startupTrials, candidates, objectivePreset]);
   const gpProposal = useMemo(() => gpModel && step < trialLimit
     ? proposeOneParamGp(gpModel.trials, seed, gpSettings, objectivePreset, gpModel.fitted) : undefined,

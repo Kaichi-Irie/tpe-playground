@@ -10,7 +10,7 @@ import { playGuides } from "./playGuides";
 import { usePlayGuide } from "./usePlayGuide";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { GpSettingsPanel } from "./GpSettingsPanel";
-import { buildTwoParamGpView, proposeTwoParamGp } from "./twoParamGp";
+import { prepareTwoParamGpView, proposeTwoParamGp } from "./twoParamGp";
 import { CmaEsSettingsPanel } from "./CmaEsSettingsPanel";
 import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
@@ -104,9 +104,11 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
   const model = useMemo(() => sampler === "tpe"
     ? measurePlay3D("model", () => buildTwoParamView(trials, sceneMode, sceneSettings)) : null,
   [sampler, trials, sceneMode, sceneSettings]);
-  const gpModel = useMemo(() => isGp && !unsupported
-    ? measurePlay3D("model", () => buildTwoParamGpView(trials, sceneGp, objectivePreset)) : null,
-  [isGp, unsupported, trials, sceneGp, objectivePreset]);
+  const { kernel, noise, lengthScaleRule, lengthScale } = sceneGp;
+  const scoreGp = useMemo(() => isGp && !unsupported
+    ? measurePlay3D("model", () => prepareTwoParamGpView(trials, { kernel, noise, lengthScaleRule, lengthScale }, objectivePreset))
+    : null, [isGp, unsupported, trials, kernel, noise, lengthScaleRule, lengthScale, objectivePreset]);
+  const gpModel = useMemo(() => scoreGp?.(sceneGp) ?? null, [scoreGp, sceneGp]);
   const gpAcquisitionName = sceneGp.acquisition.toUpperCase();
   const cmaEsModel = useMemo(() => isCmaEs && !unsupported
     ? measurePlay3D("model", () => buildTwoParamCmaEsView(trials, sceneCmaEs, objectivePreset)) : null,

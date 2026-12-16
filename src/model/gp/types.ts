@@ -69,6 +69,8 @@ export type GpProposalTrace = GpProposalContext & (
 
 export interface FittedGpModel {
   readonly snapshot: GpSnapshot;
+  /** Reuse this fit's conditioning with new acquisition settings. */
+  withScoring(settings: Pick<ResolvedGpConfig, "beta" | "xi" | "acquisition" | "startupTrials">): FittedGpModel;
   predict(points: readonly Point[]): GpPrediction[];
   samplePosterior(points: readonly Point[], count: number, seed: number): number[][];
   propose(seed: number): GpProposalTrace;
