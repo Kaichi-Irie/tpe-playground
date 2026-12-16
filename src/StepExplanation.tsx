@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type ToggleEvent } from "react";
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { acquisitionPlot, completeInitialInputs, buildExplanation, exampleFor, explanationCandidateLimit, explanationDefaults, explanationGrid, fixedExample, kernelContribution, evaluateExplanation, splitAtThreshold, fractionForCount, type ExplanationExample, type ExplanationSettings } from "./explanation";
+import { acquisitionPlot, completeInitialInputs, buildExplanation, exampleFor, explanationCandidateLimit, explanationDefaults, explanationGrid, fixedExample, kernelContribution, kernelStackBases, evaluateExplanation, splitAtThreshold, fractionForCount, type ExplanationExample, type ExplanationSettings } from "./explanation";
 import { getObjective, type ObjectivePreset } from "./objectives";
 import "./step-explanation.css";
 import { samplingReducer } from "./labSampling";
@@ -320,7 +320,7 @@ export default function StepExplanation({
   const previewLabel = splitPreview === null ? "" : `Good ${splitPreview.goodCount} · Bad ${splitPreview.badCount}`;
   const previewPillWidth = (16 + 6.5 * previewLabel.length) * ui;
   const previewPillY = Math.max(48, Math.min(bottom - 18, previewY));
-  const nextTrial = useMemo(() => evaluateExplanation(lessonExample, settings), [lessonExample, settings]);
+  const nextTrial = useMemo(() => evaluateExplanation(lessonExample, data), [lessonExample, data]);
   const visibleDrawn = Math.min(drawn, settings.candidates);
   const activeIndex = inspected !== null && inspected < data.candidates.length ? inspected : acquisitionRevealed ? data.selectedIndex : null;
   const active = activeIndex === null ? null : data.candidates[activeIndex];
@@ -658,9 +658,11 @@ export default function StepExplanation({
     if (intro || controlDisabled) return;
     const nextSettings = { ...settings, ...patch };
     setSettings((current) => ({ ...current, ...patch }));
+    const includeWinner = stage >= 6 && acquisitionRevealed && nextSettings.candidates === settings.candidates;
+    const priorChanged = patch.priorWeight !== undefined && patch.priorWeight !== settings.priorWeight;
+    const next = priorChanged || (patch.seed === undefined && (patch.gamma !== undefined || includeWinner))
+      ? buildExplanation(lessonExample, nextSettings) : data;
     if (patch.seed === undefined) {
-      const includeWinner = stage >= 6 && acquisitionRevealed && nextSettings.candidates === settings.candidates;
-      const next = patch.gamma !== undefined || includeWinner ? buildExplanation(lessonExample, nextSettings) : data;
       const winner = next.candidates[next.selectedIndex];
       const delta = describeSettingDelta({
         goodCount: data.partition.good.length,
@@ -694,12 +696,8 @@ export default function StepExplanation({
     setInspected(null);
     if (patch.seed !== undefined) dispatchSampling({ type: "reset", revealed: stage === 7 ? settings.candidates : 0 });
     else if (patch.candidates !== undefined) dispatchSampling({ type: "resize", limit: patch.candidates, reveal: stage === 7 });
-    let winnerShifted = false;
-    if (patch.priorWeight !== undefined && patch.priorWeight !== settings.priorWeight) {
-      const changed = buildExplanation(lessonExample, { ...settings, priorWeight: patch.priorWeight });
-      const winningX = changed.candidates[changed.selectedIndex].params.x;
-      winnerShifted = Math.abs(winningX - data.candidates[data.selectedIndex].params.x) >= 0.05;
-    }
+    const winnerShifted = priorChanged &&
+      Math.abs(next.candidates[next.selectedIndex].params.x - data.candidates[data.selectedIndex].params.x) >= 0.05;
     emitLabEvent({ type: "settingsChanged", patch }, { winnerShifted });
   }
   function activateCandidate(index: number) {
@@ -1012,6 +1010,7 @@ export default function StepExplanation({
           const laneBase = row === 0 ? goodBase : badBase;
           const base = 0;
           const kernelLabels: PlotBounds[] = [];
+          const stackBases = kernelStackBases(components[row], stackLift);
           const values = row === 0 ? data.goodDensity : data.badDensity;
           const prior = components[row].find((component) => component.kernel.source.kind === "prior");
           const priorValues = prior?.values ?? explanationGrid.map(() => 0);
@@ -1033,12 +1032,14 @@ export default function StepExplanation({
             {components[row].map(({ kernel, values, unweighted }, i) => {
               if (kernel.source.kind !== "observation") return null;
               const id = kernel.source.trialId;
-              const lower = explanationGrid.map((_, index) => components[row].slice(0, i).reduce((total, component) => total + (component.kernel.source.kind === "prior" ? 0 : component.values[index]), 0) * stackLift);
-              const upper = values.map((value, index) => lower[index] + mix(unweighted[index], value, weighting));
               const growth = kernelProgress(id);
               if (growth === 0) return null;
+              const lower = stackBases?.[i];
+              const upper = values.map((value, index) => (lower?.[index] ?? 0) + mix(unweighted[index], value, weighting));
               const curve = path(upper, base, densityScale * growth, kernel.center.x, growth);
-              const lowerCurve = explanationGrid.map((x, index) => `${sx(x).toFixed(2)},${(base - lower[index] * densityScale * growth).toFixed(2)}`).reverse().join(" L");
+              const lowerCurve = lower
+                ? explanationGrid.map((x, index) => `${sx(x).toFixed(2)},${(base - lower[index] * densityScale * growth).toFixed(2)}`).reverse().join(" L")
+                : `${sx(5).toFixed(2)},0 L${sx(-5).toFixed(2)},0`;
               const peak = kernelContribution({ ...kernel, mixtureWeight: mix(1, kernel.mixtureWeight, weighting) }, kernel.center.x);
               const indexLabel = String(id).split("").map((digit) => "₀₁₂₃₄₅₆₇₈₉"[Number(digit)]).join("");
               const labelOpacity = stage <= 5 ? growth * (1 - stacking) : 0;

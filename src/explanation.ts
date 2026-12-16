@@ -41,6 +41,23 @@ export function kernelContribution(kernel: Kernel, x: number): number {
   return Math.exp(Math.log(kernel.mixtureWeight) + logTruncatedNormalPeak(center, h, ...domain) - 0.5 * ((x - center) / h) ** 2);
 }
 
+// Each observation sits on the weighted observations before it in its lane.
+// The prior enters separately, after the stack has collapsed.
+export function kernelStackBases(
+  components: readonly { kernel: Kernel; values: readonly number[] }[], lift: number,
+) {
+  if (lift === 0) return null;
+  const sum = explanationGrid.map(() => 0);
+  return components.map(({ kernel, values }) => {
+    if (kernel.source.kind === "prior") return null;
+    return values.map((value, index) => {
+      const base = sum[index] * lift;
+      sum[index] += value;
+      return base;
+    });
+  });
+}
+
 // Reuse the optimizer's snapshots and proposal trace; the lesson has no second TPE implementation.
 export function buildExplanation(example: ExplanationExample, settings: ExplanationSettings) {
   const model = fitOneParamModel(example.trials, settings.priorWeight, {
@@ -56,18 +73,19 @@ export function buildExplanation(example: ExplanationExample, settings: Explanat
   if (trace.method !== "tpe") throw new Error("Explanation requires a fitted TPE proposal.");
   const candidates = trace.groups[0].candidates.slice(0, settings.candidates);
   const selectedIndex = candidates.reduce((best, candidate, i) => candidate.score > candidates[best].score ? i : best, 0);
+  const logGood = explanationGrid.map((x) => good({ x }));
+  const logBad = explanationGrid.map((x) => bad({ x }));
   return {
     group, partition,
-    logRatios: explanationGrid.map((x) => good({ x }) - bad({ x })),
-    goodDensity: explanationGrid.map((x) => Math.exp(good({ x }))),
-    badDensity: explanationGrid.map((x) => Math.exp(bad({ x }))),
+    logRatios: logGood.map((value, i) => value - logBad[i]),
+    goodDensity: logGood.map(Math.exp),
+    badDensity: logBad.map(Math.exp),
     candidates,
     selectedIndex,
   };
 }
 
-export function evaluateExplanation(example: ExplanationExample, settings: ExplanationSettings): Trial {
-  const data = buildExplanation(example, settings);
+export function evaluateExplanation(example: ExplanationExample, data: ReturnType<typeof buildExplanation>): Trial {
   const x = data.candidates[data.selectedIndex].params.x;
   return { id: Math.max(...example.trials.map((trial) => trial.id)) + 1, x, y: getObjective(example.objectivePreset).evaluate(x) };
 }
