@@ -71,3 +71,28 @@ it.each([[1, 0], [2, 8]])("abandons a seek cancelled at yield %i", async (cancel
   expect(moves).toBe(expectedMoves);
   expect(state).toEqual([]);
 });
+
+it("abandons every seek sharing a cancelled signal so no history publishes alone", async () => {
+  const controller = new AbortController();
+  let yields = 0;
+  const yieldTask = async () => {
+    if (++yields === 3) controller.abort();
+    await Promise.resolve();
+  };
+  const results = await Promise.all([
+    seekPlayback<History>([], getStep, 20, 20, moveTo, controller.signal, yieldTask, () => 0),
+    seekPlayback<History>([1], getStep, 20, 20, moveTo, controller.signal, yieldTask, () => 0),
+  ]);
+  expect(results).toEqual([null, null]);
+});
+
+it("retargets from the published state after superseding a seek", async () => {
+  const state: History = [1, 2];
+  const first = new AbortController();
+  const superseded = seekPlayback<History>(state, getStep, 20, 20, moveTo, first.signal, async () => {}, () => 0);
+  first.abort();
+  const latest = await seekPlayback<History>(state, getStep, 11, 20, moveTo, new AbortController().signal, async () => {}, () => 0);
+  expect(await superseded).toBeNull();
+  expect(latest).toEqual(moveTo([], 11));
+  expect(state).toEqual([1, 2]);
+});

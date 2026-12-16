@@ -11,7 +11,9 @@ import { PlaybackControls } from "./PlaybackControls";
 import { Play3DPlot } from "./Play3DPlot";
 import { Play3DCanvas } from "./Play3DCanvas";
 import { Play3DConstraintSettings } from "./Play3DConstraintSettings";
-import { compareOptionsForPage, getCompareSampler } from "./samplers";
+import { compareOptionsForPage, getCompareSampler, type CompareSamplerId } from "./samplers";
+import * as playback from "./playback";
+import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { createShareUrl, readPlay2DSharedSearch, readPlay3DSharedSearch, readRoute, type ShareExperiment } from "./shareSearch";
 import { defaults, prior, searchDefaults, trialLimit } from "./oneParamTpe";
 import { objectivePresets } from "./objectives";
@@ -191,6 +193,128 @@ describe("Compare in Play", () => {
     expect(comparison().active).toBe(false);
     comparison().onSeek?.(1);
     expect(comparison().comparedTrials?.[0].trials).toHaveLength(1);
+  });
+
+  describe("2D cooperative seeking", () => {
+    const seekTimeout = { timeout: 20_000 };
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+    const play2D = () => renderStatefully(() => Play2D({ active: true, hidden: false, sharedSettings: null, visit: 0, navigation: 0 }));
+    const snapshot = (render: ReturnType<typeof play2D>) => {
+      const tree = render();
+      const { step, targetStep } = propsOf(tree, PlaybackControls);
+      const { trials, comparedTrials, currentSampler } = propsOf(tree, ProgressComparison);
+      return { step, targetStep, trials, currentSampler, compared: comparedTrials?.map(({ id, trials }) => ({ id, trials })) ?? [] };
+    };
+    // Reference histories built with single synchronous steps.
+    function stepped(target: number, compare: CompareSamplerId[] = ["random"]) {
+      const render = play2D();
+      propsOf(render(), ProgressComparison).onCompareChange?.(compare);
+      for (let step = 1; step <= target; step++) propsOf(render(), PlaybackControls).onMove(step);
+      return snapshot(render);
+    }
+
+    it("moves TPE up to eight trials synchronously", () => {
+      const render = play2D();
+      propsOf(render(), PlaybackControls).onMove(8);
+      const state = snapshot(render);
+      expect(state).toMatchObject({ step: 8, targetStep: null });
+      expect(state.trials).toEqual(stepped(8).trials);
+    });
+
+    it("yields during long TPE jumps and matches synchronous playback", async () => {
+      const render = play2D();
+      propsOf(render(), PlaybackControls).onMove(20);
+      expect(snapshot(render)).toMatchObject({ step: 0, targetStep: 20 });
+      await vi.waitFor(() => expect(snapshot(render)).toMatchObject({ step: 20, targetStep: null }), seekTimeout);
+      expect(snapshot(render).trials).toEqual(stepped(20).trials);
+    });
+
+    it("publishes TPE and GP together and matches synchronous playback", async () => {
+      const render = play2D();
+      propsOf(render(), ProgressComparison).onCompareChange?.(["gp", "random"]);
+      propsOf(render(), PlaybackControls).onMove(5);
+      // TPE alone would be immediate, but it waits for the GP seek.
+      expect(snapshot(render)).toMatchObject({ step: 0, targetStep: 5 });
+      expect(snapshot(render).compared[0].trials).toHaveLength(0);
+      await vi.waitFor(() => expect(snapshot(render)).toMatchObject({ step: 5, targetStep: null }), seekTimeout);
+      propsOf(render(), PlaybackControls).onMove(12);
+      expect(snapshot(render)).toMatchObject({ step: 5, targetStep: 12 });
+      await vi.waitFor(() => expect(snapshot(render)).toMatchObject({ step: 12, targetStep: null }), seekTimeout);
+      const expected = stepped(12, ["gp", "random"]);
+      expect(snapshot(render).trials).toEqual(expected.trials);
+      expect(snapshot(render).compared).toEqual(expected.compared);
+    });
+
+    it("does not publish GP if the short TPE move fails after a seek", async () => {
+      const render = play2D();
+      propsOf(render(), ProgressComparison).onCompareChange?.(["gp"]);
+      const before = snapshot(render);
+      const move = vi.spyOn(playback, "movePlayback").mockImplementationOnce(() => { throw new Error("TPE failed"); });
+      try {
+        propsOf(render(), PlaybackControls).onMove(5);
+        await vi.waitFor(() => expect(snapshot(render).targetStep).toBeNull());
+        expect(renderToStaticMarkup(render())).toContain("Could not finish moving");
+        expect(snapshot(render)).toEqual(before);
+      } finally {
+        move.mockRestore();
+      }
+    });
+
+    it("keeps the previous trial and compared histories when cancelled or edited", async () => {
+      const render = play2D();
+      propsOf(render(), ProgressComparison).onCompareChange?.(["gp", "random"]);
+      propsOf(render(), PlaybackControls).onMove(1);
+      const before = snapshot(render);
+      expect(before.step).toBe(1);
+
+      propsOf(render(), PlaybackControls).onMove(15);
+      expect(snapshot(render).targetStep).toBe(15);
+      clickButton(render(), "Cancel");
+      await settle();
+      expect(snapshot(render)).toEqual(before);
+
+      propsOf(render(), PlaybackControls).onMove(15);
+      const panel = propsOf(render(), ModelSettingsPanel);
+      panel.onChange(panel.experiment.settings);
+      await settle();
+      expect(snapshot(render)).toMatchObject({ step: 1, targetStep: null, compared: before.compared });
+    });
+
+    it("publishes only the latest target after rapid retargeting", async () => {
+      const render = play2D();
+      propsOf(render(), ProgressComparison).onCompareChange?.(["gp", "random"]);
+      propsOf(render(), PlaybackControls).onMove(20);
+      propsOf(render(), PlaybackControls).onMove(10);
+      expect(snapshot(render)).toMatchObject({ step: 0, targetStep: 10 });
+      await vi.waitFor(() => expect(snapshot(render)).toMatchObject({ step: 10, targetStep: null }), seekTimeout);
+      await settle();
+      const expected = stepped(10, ["gp", "random"]);
+      expect(snapshot(render)).toEqual({ ...expected, targetStep: null });
+    });
+
+    it("catches up a newly focused or compared sampler cooperatively and cancels cleanly", async () => {
+      const render = play2D();
+      propsOf(render(), PlaybackControls).onMove(6);
+      clickButton(render(), "GP");
+      expect(snapshot(render)).toMatchObject({ step: 6, targetStep: 6, currentSampler: "tpe" });
+      clickButton(render(), "Cancel");
+      await settle();
+      expect(snapshot(render)).toMatchObject({ step: 6, targetStep: null, currentSampler: "tpe" });
+
+      propsOf(render(), ProgressComparison).onCompareChange?.(["gp", "random"]);
+      expect(propsOf(render(), ProgressComparison).compare).toEqual(["random"]);
+      await vi.waitFor(() => expect(propsOf(render(), ProgressComparison).compare).toEqual(["gp", "random"]), seekTimeout);
+      expect(snapshot(render).compared[0].trials).toEqual(stepped(6, ["gp", "random"]).compared[0].trials);
+
+      propsOf(render(), ProgressComparison).onFocusSampler?.("gp");
+      expect(snapshot(render)).toMatchObject({ step: 6, currentSampler: "gp", targetStep: null });
+      propsOf(render(), PlaybackControls).onMove(16);
+      expect(snapshot(render)).toMatchObject({ step: 6, targetStep: 16 });
+      await vi.waitFor(() => expect(snapshot(render)).toMatchObject({ step: 16, targetStep: null }), seekTimeout);
+      const tpeSampler = stepped(16, ["gp", "random"]);
+      expect(snapshot(render).trials).toEqual(tpeSampler.compared[0].trials);
+      expect(snapshot(render).compared[0]).toEqual({ id: "tpe", trials: tpeSampler.trials });
+    });
   });
 
   it("drops deferred 3D observations on restart", () => {
