@@ -154,6 +154,13 @@ describe("GP acquisitions and posterior draws", () => {
       const initialCount = spy.mock.calls.length;
       expect(initialCount).toBeGreaterThan(1);
       const settings = { ...fitted.snapshot.config, beta: 4, xi: 0.3, acquisition, startupTrials: 3, noise: 99 };
+      const solveSpy = vi.spyOn(linalg, "solveLower");
+      const prepared = fitted.prepare(points);
+      expect(solveSpy).toHaveBeenCalledTimes(points.length);
+      const preparedPredictions = prepared(settings);
+      prepared({ ...settings, beta: 1, xi: 0.8 });
+      expect(solveSpy).toHaveBeenCalledTimes(points.length);
+      solveSpy.mockRestore();
       const rescored = fitted.withScoring(settings);
       const chained = rescored.withScoring(settings);
       expect(spy).toHaveBeenCalledTimes(initialCount);
@@ -161,6 +168,7 @@ describe("GP acquisitions and posterior draws", () => {
       expect(rescored.snapshot).toEqual(fresh.snapshot);
       expect(Object.isFrozen(rescored.snapshot.config)).toBe(true);
       expect(chained.snapshot).toEqual(fresh.snapshot);
+      expect(preparedPredictions).toEqual(fresh.predict(points));
       expect(rescored.predict(points)).toEqual(fresh.predict(points));
       expect(rescored.samplePosterior(points, 3, 42)).toEqual(fresh.samplePosterior(points, 3, 42));
       expect(rescored.propose(42)).toEqual(fresh.propose(42));

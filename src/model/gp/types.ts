@@ -20,6 +20,8 @@ export interface GpConfig {
 
 export type ResolvedGpConfig = Required<GpConfig>;
 
+export type GpScoring = Pick<ResolvedGpConfig, "beta" | "xi" | "acquisition" | "startupTrials">;
+
 export interface GpPrediction {
   readonly mean: number;
   readonly std: number;
@@ -70,7 +72,9 @@ export type GpProposalTrace = GpProposalContext & (
 export interface FittedGpModel {
   readonly snapshot: GpSnapshot;
   /** Reuse this fit's conditioning with new acquisition settings. */
-  withScoring(settings: Pick<ResolvedGpConfig, "beta" | "xi" | "acquisition" | "startupTrials">): FittedGpModel;
+  withScoring(settings: GpScoring): FittedGpModel;
+  /** Condition once, then score these points with settings for this fit. */
+  prepare(points: readonly Point[]): (settings: GpScoring) => GpPrediction[];
   predict(points: readonly Point[]): GpPrediction[];
   samplePosterior(points: readonly Point[], count: number, seed: number): number[][];
   propose(seed: number): GpProposalTrace;

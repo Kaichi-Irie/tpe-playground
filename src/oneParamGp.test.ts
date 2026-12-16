@@ -106,12 +106,22 @@ it("reuses only a matching single-step preview and preserves fixed-seed playback
 it("preserves posterior draws and matches a fresh view after rescoring", () => {
   const run = moveOneParamGpPlayback(emptyOneParamGpPlayback(), 5, 42, gpDefaults, "narrow");
   expect(keepOneParamGpObservations(run)).toBe(run);
+  const spy = vi.spyOn(linalg, "solveLower");
   const score = prepareOneParamGpView(run.trials, grid, gpDefaults, "narrow");
   const first = score(gpDefaults);
   const edited = { ...gpDefaults, acquisition: "ei", xi: 0.2 } as const;
+  const count = spy.mock.calls.length;
   const next = score(edited);
+  score({ ...edited, beta: 9, acquisition: "ucb" });
+  expect(spy).toHaveBeenCalledTimes(count);
+  next.evaluate!(0.123);
+  expect(spy).toHaveBeenCalledTimes(count + 1);
+  spy.mockRestore();
   const fresh = buildOneParamGpView(run.trials, grid, edited, "narrow");
   expect(next.posteriorSamples).toBe(first.posteriorSamples);
+  expect(next.mean).toEqual(fresh.mean);
+  expect(next.std).toEqual(fresh.std);
   expect(next.acquisition).toEqual(fresh.acquisition);
+  expect(next.fitted?.propose(42)).toEqual(fresh.fitted?.propose(42));
   expect(next.fitted?.snapshot).toEqual(fresh.fitted?.snapshot);
 });

@@ -5,7 +5,7 @@ import type { Observation, Parameter, Point, Problem } from "../types";
 import { sampleUniformPoint, validateObservations, validateProblem } from "../validation";
 import { buildKernelMatrix, euclideanDistance, kernelValue } from "./kernels";
 import { choleskyDecompose, choleskyLogDet, solveCholesky, solveLower } from "./linalg";
-import type { FittedGpModel, GpConfig, GpPrediction, GpProposalTrace, GpSnapshot, ResolvedGpConfig } from "./types";
+import type { FittedGpModel, GpConfig, GpPrediction, GpProposalTrace, GpScoring, GpSnapshot, ResolvedGpConfig } from "./types";
 
 export type { FittedGpModel } from "./types";
 
@@ -304,36 +304,52 @@ function modelRuntime(
     return { mean: dot(crossScratch, alpha), projected: solveLower(lower, n, crossScratch, projected) };
   };
   const objectiveMean = (mean: number) => direction * (yMean + yStd * mean);
-  const evaluate = (coords: readonly number[]): Candidate => {
+  const prepareAt = (coords: readonly number[]) => {
     const conditioned = conditionAt(coords, projectedScratch);
-    const mean = objectiveMean(conditioned.mean);
-    const std = yStd * Math.sqrt(Math.max(0, 1 - dot(conditioned.projected, conditioned.projected)));
+    return {
+      mean: objectiveMean(conditioned.mean),
+      std: yStd * Math.sqrt(Math.max(0, 1 - dot(conditioned.projected, conditioned.projected))),
+    };
+  };
+  const score = ({ mean, std }: { mean: number; std: number }, scoring: ResolvedGpConfig): GpPrediction => {
     let acquisition: number;
-    if (config.acquisition === "ucb") {
-      acquisition = -direction * mean + config.beta * std;
+    if (scoring.acquisition === "ucb") {
+      acquisition = -direction * mean + scoring.beta * std;
     } else if (bestValue === null) {
       acquisition = std;
     } else {
-      acquisition = expectedImprovement(bestValue - direction * mean - config.xi * yStd, std);
+      acquisition = expectedImprovement(bestValue - direction * mean - scoring.xi * yStd, std);
     }
-    return { coords, prediction: { mean, std, acquisition } };
+    return { mean, std, acquisition };
   };
+  const evaluate = (coords: readonly number[]): Candidate => ({ coords, prediction: score(prepareAt(coords), config) });
+
+  function resolveScoring(settings: GpScoring) {
+    const { beta, xi, acquisition, startupTrials } = settings;
+    if (beta === undefined || xi === undefined || acquisition === undefined || startupTrials === undefined) {
+      throw new Error("Invalid GP scoring settings.");
+    }
+    return resolveGpConfig(problem, { ...config, beta, xi, acquisition, startupTrials });
+  }
 
   return Object.freeze<FittedGpModel>({
     snapshot,
     // Conditioning belongs to the fit; acquisition settings only change scoring and provenance.
     withScoring(settings) {
-      const { beta, xi, acquisition, startupTrials } = settings;
-      if (beta === undefined || xi === undefined || acquisition === undefined || startupTrials === undefined) {
-        throw new Error("Invalid GP scoring settings.");
-      }
-      const nextConfig = resolveGpConfig(problem, { ...config, beta, xi, acquisition, startupTrials });
+      const nextConfig = resolveScoring(settings);
       const nextSnapshot: GpSnapshot = freezeData({
         ...snapshot,
         config: nextConfig,
         id: dataKey(["gp", problem, nextConfig, snapshot.historyKey]),
       });
       return modelRuntime(nextSnapshot, fit);
+    },
+    prepare(points) {
+      const conditioned = points.map((point) => prepareAt(pointCoordinates(point, parameters)));
+      return (settings) => {
+        const scoring = resolveScoring(settings);
+        return conditioned.map((point) => score(point, scoring));
+      };
     },
     predict(points) {
       return points.map((point) => evaluate(pointCoordinates(point, parameters)).prediction);

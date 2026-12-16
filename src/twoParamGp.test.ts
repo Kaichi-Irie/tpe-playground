@@ -118,10 +118,25 @@ it("reuses only a matching single-step preview and preserves fixed-seed playback
 
 it("matches a fresh surface after rescoring the same fit", () => {
   const { trials } = moveTwoParamGpPlayback(emptyTwoParamGpPlayback(), 3, 42, settings, "quadratic");
+  const spy = vi.spyOn(linalg, "solveLower");
   const score = prepareTwoParamGpView(trials, settings, "quadratic");
   const first = score(settings);
+  const initial = spy.mock.calls.length;
+  const firstGrid = first.grid;
+  expect(spy).toHaveBeenCalledTimes(initial + 625);
   const edited = { ...settings, beta: 0 };
   const next = score(edited);
-  expect(next.grid).not.toEqual(first.grid);
-  expect(next.grid).toEqual(buildTwoParamGpView(trials, edited, "quadratic").grid);
+  expect(next.grid).not.toEqual(firstGrid);
+  const ei = score({ ...edited, acquisition: "ei", xi: 0.4 });
+  const eiGrid = ei.grid;
+  expect(spy).toHaveBeenCalledTimes(initial + 625);
+  next.evaluate(0.123, 0.456);
+  expect(spy).toHaveBeenCalledTimes(initial + 626);
+  spy.mockRestore();
+  expect(eiGrid).toEqual(buildTwoParamGpView(trials, { ...edited, acquisition: "ei", xi: 0.4 }, "quadratic").grid);
+  const fresh = buildTwoParamGpView(trials, edited, "quadratic");
+  expect(next.grid).toEqual(fresh.grid);
+  expect(next.scales).toEqual(fresh.scales);
+  expect(next.fitted?.snapshot).toEqual(fresh.fitted?.snapshot);
+  expect(next.fitted?.propose(42)).toEqual(fresh.fitted?.propose(42));
 });

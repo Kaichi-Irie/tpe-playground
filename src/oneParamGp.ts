@@ -69,9 +69,10 @@ export function prepareOneParamGpView(
   const trained = fitGp({ ...oneParamProblem, id: objectivePreset }, oneParamObservations(trials), training);
   const sampleGrid = grid.filter((_, i) => i % 5 === 0);
   const posteriorSamples = trained.samplePosterior(sampleGrid.map((x) => ({ x })), 4, sampleSeed);
+  const prepared = trained.prepare(grid.map((x) => ({ x })));
   return (scoring) => {
     const fitted = trained.withScoring(scoring);
-    const predictions = fitted.predict(grid.map((x) => ({ x })));
+    const predictions = prepared(scoring);
     return {
       trials, fitted, sampleGrid, posteriorSamples,
       resolvedLengthScale: fitted.snapshot.resolvedLengthScale,
