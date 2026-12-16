@@ -504,3 +504,4 @@
 .app-header .lab-sound-controls > [role="alert"] { width: 220px; }
 @media (max-width: 800px), (max-height: 500px) {
   .app-header .lab-sound-toggle > span { display: none; }
+}

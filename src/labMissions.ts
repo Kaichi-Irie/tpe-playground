@@ -1,5 +1,15 @@
 import type { Trial } from "./oneParamTpe";
-import type { LabEvent } from "./StepExplanation";
+import type { ObjectivePreset } from "./objectives";
+import type { ExplanationSettings } from "./explanation";
+
+export type LabEvent =
+  | { type: "lessonStarted"; preset: ObjectivePreset }
+  | { type: "lessonReset"; preset: ObjectivePreset }
+  | { type: "stageEntered"; stage: number }
+  | { type: "settingsChanged"; patch: Partial<ExplanationSettings> }
+  | { type: "candidateSampled"; index: number; x: number }
+  | { type: "candidatePredicted"; hit: boolean; streak: number }
+  | { type: "trialEvaluated"; trial: Trial };
 
 export type LabMissionId = "sharpshooter" | "valleyFinder" | "priorExplorer" | "candidateScout";
 

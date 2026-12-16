@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-import StepExplanation, { JourneyMath, LabTutorialButton, Range, kernelFormula, kernelFormulaCompact } from "./StepExplanation";
+import StepExplanation, { LabTutorialButton, Range } from "./StepExplanation";
+import { JourneyMath, kernelFormula, kernelFormulaCompact } from "./LabStageFormula";
 import LabChooseChallenge from "./LabChooseChallenge";
 import { createPredictionState, skipPrediction, submitPrediction } from "./labPrediction";
 import LabHintBubble, { labHintElementId } from "./LabHintBubble";
@@ -39,6 +40,22 @@ it("server-renders a Density deep link with all seven stage buttons", () => {
 it.each([4, 5])("server-renders all ten observation targets as strummable in stage %i", (initialStage) => {
   const html = renderToStaticMarkup(<StepExplanation initialStage={initialStage} />);
   expect(html.match(/class="journey-observation-control" data-strummable="true"[^>]*role="button"/g)).toHaveLength(10);
+});
+
+it.each([1, 2, 8])("keeps lane axes but skips invisible density paths in stage %i", (initialStage) => {
+  const html = renderToStaticMarkup(<StepExplanation initialStage={initialStage} />);
+  expect(html.match(/data-lane-axis=/g)).toHaveLength(2);
+  expect(html).not.toMatch(/class="(?:kernel|density-line|density-fill)"/);
+});
+
+it("retains the curves in Choose without the Density controls or prior overlay", () => {
+  const density = renderToStaticMarkup(<StepExplanation initialStage={5} />);
+  expect(density.match(/class="journey-kernel-hit"[^>]*role="button" tabindex="0"/gi)).toHaveLength(10);
+  expect(density.match(/class="journey-prior-band"/g)).toHaveLength(2);
+  const choose = renderToStaticMarkup(<StepExplanation initialStage={7} />);
+  expect(choose.match(/class="density-line"/g)).toHaveLength(2);
+  expect(choose.match(/class="kernel"/g)).toHaveLength(10);
+  expect(choose).not.toMatch(/journey-kernel-hit|journey-prior-band/);
 });
 
 it("keeps the Split grid and observations outside the strum gesture targets", () => {
