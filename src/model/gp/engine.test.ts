@@ -345,3 +345,60 @@ describe("GP proposals and snapshots", () => {
     expect(best).toBeLessThan(0.02);
   });
 });
+
+it.each(["ucb", "ei"] as const)("shares the canonical lattice across scoring runtimes for %s", (acquisition) => {
+  const input = [
+    { id: 0, params: { x: 0, y: -1 }, objectives: [-1], constraints: [] },
+    { id: 1, params: { x: 1, y: 2 }, objectives: [2], constraints: [] },
+  ];
+  const config = { acquisition };
+  const baseline = fitGp(box2D, input, config);
+  const solve = vi.spyOn(linalg, "solveLower");
+  try {
+    const firstProposal = baseline.propose(42);
+    const proposalCalls = solve.mock.calls.length;
+    expect(proposalCalls).toBeGreaterThan(625);
+    const expected = acquisition === "ucb"
+      ? { x: -0.30000000000000004, y: -1.163515625 }
+      : { x: -0.060546875, y: -1.22 };
+    expect(firstProposal.selected).toEqual(expected);
+    const rescored = baseline.withScoring(baseline.snapshot.config);
+    const grid = rescored.predictLattice();
+    expect(solve).toHaveBeenCalledTimes(proposalCalls);
+    expect(grid[0]).toEqual(baseline.predict([{ x: -5, y: -3 }])[0]);
+    expect(grid[624]).toEqual(baseline.predict([{ x: 5, y: 3 }])[0]);
+    (grid[0] as { mean: number }).mean = 12345;
+    expect(rescored.predictLattice()[0].mean).not.toBe(12345);
+    solve.mockClear();
+    const reverse = fitGp(box2D, input, config);
+    solve.mockClear();
+    reverse.predictLattice();
+    expect(solve).toHaveBeenCalledTimes(625);
+    expect(reverse.withScoring(reverse.snapshot.config).propose(42)).toEqual(firstProposal);
+    expect(solve).toHaveBeenCalledTimes(proposalCalls);
+    reverse.predict([{ x: 0.123, y: 0.456 }, { x: 0.123, y: 0.456 }]);
+    expect(solve).toHaveBeenCalledTimes(proposalCalls + 2);
+  } finally {
+    solve.mockRestore();
+  }
+});
+
+it("preserves the first lattice candidate on acquisition ties", () => {
+  expect(fitGp(box2D, [], { beta: 0 }).propose(42).selected).toEqual({ x: -5, y: -3 });
+});
+
+it("rescores a maximization lattice and rejects a one-dimensional fit", () => {
+  expect(() => fitGp(box, []).predictLattice()).toThrow(/two parameters/);
+  const problem: Problem = { ...box2D, directions: ["maximize"] };
+  const input = [
+    { id: 0, params: { x: 0, y: -1 }, objectives: [-1], constraints: [] },
+    { id: 1, params: { x: 1, y: 2 }, objectives: [2], constraints: [] },
+  ];
+  const fit = fitGp(problem, input);
+  fit.predictLattice();
+  const config = { ...fit.snapshot.config, acquisition: "ei", xi: 0.25 } as const;
+  const scored = fit.withScoring(config);
+  const fresh = fitGp(problem, input, config);
+  expect(scored.predictLattice()[312]).toEqual(fresh.predict([{ x: 0, y: 0 }])[0]);
+  expect(scored.propose(42)).toEqual(fresh.propose(42));
+});

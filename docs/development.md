@@ -96,3 +96,11 @@ array when observations change. Acquisition, β, ξ and the startup threshold
 can change independently. `withScoring` shares the training factors while
 giving the scored model the same snapshot and proposal provenance as a fresh
 fit. Play 2D also keeps the posterior draws for its grid and sample seed.
+
+Play 2D uses `prepare` to condition its display points once for each fit and
+grid. Play 3D shares a lazy 25 × 25 table of posterior means and standard
+deviations between `predictLattice` and proposal search. Both use the
+optimizer's coordinate arithmetic and iteration order. The display regression
+test compares the former grid to the new one within an absolute tolerance of
+1e-10 on its fixed fixture. Random candidates, refinement and arbitrary
+queries still evaluate the requested points directly.

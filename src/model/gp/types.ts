@@ -75,6 +75,8 @@ export interface FittedGpModel {
   withScoring(settings: GpScoring): FittedGpModel;
   /** Condition once, then score these points with settings for this fit. */
   prepare(points: readonly Point[]): (settings: GpScoring) => GpPrediction[];
+  /** Score the canonical 2D optimizer lattice in x-major order. */
+  predictLattice(): GpPrediction[];
   predict(points: readonly Point[]): GpPrediction[];
   samplePosterior(points: readonly Point[], count: number, seed: number): number[][];
   propose(seed: number): GpProposalTrace;

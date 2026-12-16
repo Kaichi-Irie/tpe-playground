@@ -140,3 +140,35 @@ it("matches a fresh surface after rescoring the same fit", () => {
   expect(next.fitted?.snapshot).toEqual(fresh.fitted?.snapshot);
   expect(next.fitted?.propose(42)).toEqual(fresh.fitted?.propose(42));
 });
+
+it.each(["ucb", "ei"] as const)("shares display conditioning with proposals in either order for %s", (acquisition) => {
+  const { trials } = moveTwoParamGpPlayback(emptyTwoParamGpPlayback(), 3, 42, settings, "quadratic");
+  const score = { ...settings, acquisition };
+  const solve = vi.spyOn(linalg, "solveLower");
+  try {
+    const first = buildTwoParamGpView(trials, score, "quadratic");
+    solve.mockClear();
+    const proposal = first.fitted!.propose(42);
+    const proposalCalls = solve.mock.calls.length;
+    const grid = first.grid;
+    expect(solve).toHaveBeenCalledTimes(proposalCalls);
+    const second = buildTwoParamGpView(trials, score, "quadratic");
+    solve.mockClear();
+    const reverseGrid = second.grid;
+    expect(solve).toHaveBeenCalledTimes(625);
+    expect(second.fitted!.propose(42)).toEqual(proposal);
+    expect(solve).toHaveBeenCalledTimes(proposalCalls);
+    expect(reverseGrid).toEqual(grid);
+    expect([grid[0][0].x1, grid[0][0].x2, grid[24][24].x1, grid[24][24].x2]).toEqual([-5, -5, 5, 5]);
+    // The former display arithmetic can differ by a few ulps; compare values to 1e-10 absolute.
+    for (let i = 0; i < 25; i++) for (let j = 0; j < 25; j++) {
+      const x1 = -5 + 10 * i / 24, x2 = -5 + 10 * j / 24;
+      const old = second.evaluate(x1, x2);
+      for (const key of ["x1", "x2", "objective", "mean", "std", "acquisition"] as const) {
+        expect(Math.abs(grid[i][j][key] - old[key])).toBeLessThan(1e-10);
+      }
+    }
+  } finally {
+    solve.mockRestore();
+  }
+});

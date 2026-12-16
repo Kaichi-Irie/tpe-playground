@@ -1,6 +1,6 @@
 import { matchingGpProposal, type GpPreview } from "./gpPreview";
 import { gpDefaults, type GpSettings, type GpTrainingSettings, type GpScoringSettings } from "./gpSettings";
-import { fitGp, proposeGp } from "./model/gp/engine";
+import { fitGp, gpLatticeCoordinates, gpLatticeSize, proposeGp } from "./model/gp/engine";
 import type { FittedGpModel, GpPrediction, GpProposalTrace } from "./model/gp/types";
 import { advanceHistory } from "./model/history";
 import { getTwoParamObjective, twoParamDefaultSeed, twoParamObservations, twoParamProblem, twoParamTrialLimit, type TwoParamObjectivePreset, type TwoParamTrial } from "./twoParamProblem";
@@ -59,23 +59,13 @@ export function prepareTwoParamGpView(
   trials: readonly TwoParamTrial[], training: GpTrainingSettings, objectivePreset?: TwoParamObjectivePreset,
 ) {
   const trained = trials.length > 0 ? fitGp(twoParamProblem, twoParamObservations(trials), training) : null;
-  let prepared: ReturnType<FittedGpModel["prepare"]> | undefined;
-  const axes = () => twoParamProblem.parameters.map(({ low, high }) =>
-    Array.from({ length: 25 }, (_, i) => low + (high - low) * i / 24));
   return (scoring: GpScoringSettings) => twoParamGpView(
     trials, trained?.withScoring(scoring) ?? null, training.lengthScale, objectivePreset,
-    () => {
-      const [xs, ys] = axes();
-      const coordinates = xs.flatMap((x1) => ys.map((x2) => ({ x1, x2 })));
-      prepared ??= trained?.prepare(coordinates);
-      return { coordinates, predictions: prepared?.(scoring) ?? [] };
-    },
   );
 }
 
 function twoParamGpView(
   trials: readonly TwoParamTrial[], fitted: FittedGpModel | null, lengthScale: number, objectivePreset: TwoParamObjectivePreset | undefined,
-  prepareGrid: () => { coordinates: { x1: number; x2: number }[]; predictions: GpPrediction[] },
 ) {
   const objective = getTwoParamObjective(objectivePreset);
   const evaluate = (x1: number, x2: number): GridPoint => ({
@@ -85,11 +75,11 @@ function twoParamGpView(
   let visualization: { grid: GridPoint[][]; scales: Record<"mean" | "uncertainty" | "acquisition", Scale> } | undefined;
   function getVisualization() {
     if (visualization) return visualization;
-    const { coordinates, predictions } = fitted ? prepareGrid() : { coordinates: [], predictions: [] };
     const grid: GridPoint[][] = [];
-    coordinates.forEach(({ x1, x2 }, i) => {
-      if (i % 25 === 0) grid.push([]);
-      grid[grid.length - 1].push({ x1, x2, objective: objective.evaluate(x1, x2), ...predictions[i] });
+    if (fitted) fitted.predictLattice().forEach((prediction, i) => {
+      const [x1, x2] = gpLatticeCoordinates(fitted.snapshot.problem.parameters, Math.floor(i / gpLatticeSize), i % gpLatticeSize);
+      if (i % gpLatticeSize === 0) grid.push([]);
+      grid[grid.length - 1].push({ x1, x2, objective: objective.evaluate(x1, x2), ...prediction });
     });
     const points = grid.flat();
     const range = (field: keyof GpPrediction): Scale => {

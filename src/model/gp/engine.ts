@@ -202,6 +202,13 @@ function gridCoordinate({ low, high }: Parameter, index: number, lastIndex: numb
   return index === lastIndex ? high : Math.min(high, low + (high - low) * (index / lastIndex));
 }
 
+export const gpLatticeSize = 25;
+
+/** Optimizer coordinates in parameter order, including exact upper endpoints. */
+export function gpLatticeCoordinates(parameters: readonly Parameter[], i: number, j: number): number[] {
+  return [gridCoordinate(parameters[0], i, gpLatticeSize - 1), gridCoordinate(parameters[1], j, gpLatticeSize - 1)];
+}
+
 interface Candidate {
   coords: readonly number[];
   prediction: GpPrediction;
@@ -235,13 +242,13 @@ function optimize2D(
   parameters: readonly Parameter[],
   seed: number,
   evaluate: (coords: readonly number[]) => Candidate,
+  evaluateLattice: (i: number, j: number) => Candidate,
 ): Candidate {
-  const [x, y] = parameters;
-  const last = 24;
+  const last = gpLatticeSize - 1;
   const candidates: Candidate[] = [];
   for (let i = 0; i <= last; i++) {
     for (let j = 0; j <= last; j++) {
-      candidates.push(evaluate([gridCoordinate(x, i, last), gridCoordinate(y, j, last)]));
+      candidates.push(evaluateLattice(i, j));
     }
   }
   for (let i = 0; i < 64; i++) {
@@ -289,6 +296,7 @@ function expectedImprovement(improvement: number, std: number): number {
 function modelRuntime(
   snapshot: GpSnapshot,
   fit: ReturnType<typeof factorTrainingMatrix>,
+  lattice: ({ mean: number; std: number } | undefined)[] = [],
 ): FittedGpModel {
   const { lower, alpha } = fit;
   const { problem, config, observations, resolvedLengthScale, yMean, yStd, bestValue } = snapshot;
@@ -323,6 +331,12 @@ function modelRuntime(
     return { mean, std, acquisition };
   };
   const evaluate = (coords: readonly number[]): Candidate => ({ coords, prediction: score(prepareAt(coords), config) });
+  const evaluateLattice = (i: number, j: number): Candidate => {
+    const coords = gpLatticeCoordinates(parameters, i, j);
+    const index = i * gpLatticeSize + j;
+    const conditioned = lattice[index] ??= prepareAt(coords);
+    return { coords, prediction: score(conditioned, config) };
+  };
 
   function resolveScoring(settings: GpScoring) {
     const { beta, xi, acquisition, startupTrials } = settings;
@@ -342,7 +356,7 @@ function modelRuntime(
         config: nextConfig,
         id: dataKey(["gp", problem, nextConfig, snapshot.historyKey]),
       });
-      return modelRuntime(nextSnapshot, fit);
+      return modelRuntime(nextSnapshot, fit, lattice);
     },
     prepare(points) {
       const conditioned = points.map((point) => prepareAt(pointCoordinates(point, parameters)));
@@ -350,6 +364,11 @@ function modelRuntime(
         const scoring = resolveScoring(settings);
         return conditioned.map((point) => score(point, scoring));
       };
+    },
+    predictLattice() {
+      if (parameters.length !== 2) throw new Error("GP lattice requires two parameters.");
+      return Array.from({ length: gpLatticeSize * gpLatticeSize }, (_, index) =>
+        evaluateLattice(Math.floor(index / gpLatticeSize), index % gpLatticeSize).prediction);
     },
     predict(points) {
       return points.map((point) => evaluate(pointCoordinates(point, parameters)).prediction);
@@ -391,7 +410,7 @@ function modelRuntime(
       validateRandomSeed(seed);
       const { coords, prediction } = parameters.length === 1
         ? optimize1D(parameters[0], evaluate)
-        : optimize2D(parameters, seed, evaluate);
+        : optimize2D(parameters, seed, evaluate, evaluateLattice);
       return freezeData({
         version: 1, method: "gp", seed, problem, config,
         historyKey: snapshot.historyKey, inputTrialIds: snapshot.inputTrialIds,
