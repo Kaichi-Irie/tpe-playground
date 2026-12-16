@@ -73,6 +73,10 @@ export function ProgressPlot({ title, definition, tpe, random, third, currentLab
   const plot = { left: 62 * typeScale, right: width - 20 * typeScale, top: 24 * typeScale, bottom: height - 52 * typeScale };
   const centerX = (plot.left + plot.right) / 2;
   const step = Math.max(tpe.length, random?.length ?? 0, third?.values.length ?? 0, ...extraSeries.map(({ values }) => values.length));
+  if (pinnedTrial !== null && pinnedTrial > step) {
+    setPinnedTrial(null);
+    setHoverFraction(null);
+  }
   const trialAxis = comparisonTrialAxis(step);
   const trialX = (trial: number) => plot.left + (trial - 1) / (trialAxis.upper - 1) * (plot.right - plot.left);
   const randomLabel = third ? "Random" : "Random search";
