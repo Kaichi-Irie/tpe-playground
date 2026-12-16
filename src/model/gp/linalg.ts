@@ -32,8 +32,9 @@ export function choleskyDecompose(
   throw new Error("Cholesky decomposition failed after adding diagonal jitter.");
 }
 
-export function solveLower(lower: Float64Array, n: number, rhs: Float64Array): Float64Array {
-  const solution = new Float64Array(n);
+export function solveLower(
+  lower: Float64Array, n: number, rhs: Float64Array, solution: Float64Array = new Float64Array(n),
+): Float64Array {
   for (let i = 0; i < n; i++) {
     const row = i * n;
     let sum = rhs[i];

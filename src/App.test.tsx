@@ -9,6 +9,14 @@ import * as playback from "./playback";
 import * as plotSize from "./usePlotSize";
 import * as playOverlays from "./usePlayOverlays";
 
+it("opens a direct 3D link without suspending or initializing the hidden 2D workspace", () => {
+  const html = renderToStaticMarkup(<App initialRoute={{ page: "play-3d", share: new URLSearchParams("sampler=gp") }} />);
+  expect(html).toContain('class="scene-canvas-play-3d"');
+  expect(html).toContain("Interactive 3D objective and GP view");
+  expect(html).not.toContain("visual-workspace play-2d");
+  expect(html).not.toContain("Suspense");
+});
+
 it.each(["play-2d", "play-3d", "lab"] as const)("includes the source link in the %s page picker", (page) => {
   const html = renderToStaticMarkup(<TopBar page={page} dark={false} onPlay2D={() => {}} onThemeChange={() => {}} actionSlot={null} />);
   expect(html).toMatch(/id="page-picker-menu"[^>]*><nav[^>]*>.*<\/nav><a class="source-link" href="https:\/\/github\.com\/Kaichi-Irie\/tpe-playground"/);
@@ -174,7 +182,7 @@ it("describes Replay at the end of a search", () => {
 it.each([380, 800])("mentions candidate ticks only when shown at plot width %i", (width) => {
   const started = playback.movePlayback(playback.emptyPlayback(), 2, 0, 1, { ...defaults, startupTrials: 2 });
   const initialPlayback = vi.spyOn(playback, "emptyPlayback").mockReturnValueOnce(started);
-  const size = vi.spyOn(plotSize, "usePlotSize").mockReturnValueOnce({ ref: { current: null }, width, height: 300, typeScale: 1 });
+  const size = vi.spyOn(plotSize, "usePlotSize").mockReturnValueOnce({ ref: { current: null }, width, height: 300, typeScale: 1, measured: true });
   try {
     const html = renderToStaticMarkup(<App initialRoute={{ page: "play-2d", share: new URLSearchParams("startupTrials=2") }} />);
     const hasTicks = width >= 600;

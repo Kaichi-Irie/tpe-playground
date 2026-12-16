@@ -1,4 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+
+export const HelpVisible = createContext(true);
 
 // The top edge of the nearest ancestor that clips overflow, or the viewport.
 function clippingTop(element: Element): number {
@@ -22,7 +24,15 @@ export function Help({ label, children, trigger = "ⓘ", className, disabled = f
   useLayoutEffect(() => {
     if (!open) { setBelow(false); return; }
     const tooltip = content.current;
-    if (tooltip && tooltip.getBoundingClientRect().top < clippingTop(tooltip)) setBelow(true);
+    if (!tooltip) return;
+    // A lazy formula can increase the tooltip height after it opens.
+    const place = () => {
+      if (tooltip.getBoundingClientRect().top < clippingTop(tooltip)) setBelow(true);
+    };
+    place();
+    const resize = new ResizeObserver(place);
+    resize.observe(tooltip);
+    return () => resize.disconnect();
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -35,6 +45,8 @@ export function Help({ label, children, trigger = "ⓘ", className, disabled = f
   const show = () => { if (!disabled) setOpen(true); };
   return <span ref={container} className={className ? `help ${className}` : "help"} onMouseEnter={show} onMouseLeave={() => setOpen(false)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }} onKeyDown={(event) => { if (event.key === "Escape") { setOpen(false); event.stopPropagation(); } }}>
     <button type="button" className="help-trigger" aria-label={`About ${label}`} aria-expanded={open} aria-controls={id} aria-describedby={open ? id : undefined} aria-disabled={disabled || undefined} onFocus={show} onClick={show}>{trigger}</button>
-    <span ref={content} id={id} role="tooltip" className="help-content" data-placement={below ? "below" : undefined} hidden={!open}>{children}</span>
+    <span ref={content} id={id} role="tooltip" className="help-content" data-placement={below ? "below" : undefined} hidden={!open}>
+      <HelpVisible value={open}>{children}</HelpVisible>
+    </span>
   </span>;
 }

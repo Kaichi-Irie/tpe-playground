@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { drawScene, fitPlay3DViewBox, hitTestPlay3DScene, type Play3DSceneItem } from "./Play3DCanvas";
+import { canvasPixelRatio, drawScene } from "./drawPlay3DScene";
+import { fitPlay3DViewBox, hitTestPlay3DScene, type Play3DSceneItem } from "./play3dScene";
 
 describe("canvas scene", () => {
   it("maps the viewBox like SVG xMidYMid meet", () => {
@@ -9,9 +10,9 @@ describe("canvas scene", () => {
     const calls: string[] = [];
     const inspect = (id: string) => () => calls.push(id);
     const items: Play3DSceneItem[] = [
-      { id: "back", kind: "triangle", layer: "objective", depth: 0, points: [0, 0, 10, 0, 0, 10], inspect: inspect("back") },
-      { id: "front", kind: "triangle", layer: "good", depth: 1, points: [0, 0, 4, 0, 0, 4], inspect: inspect("front") },
-      { id: "line", kind: "segment", depth: 2, points: [20, 0, 20, 10], inspect: inspect("line") },
+      { id: "back", kind: "triangle", x1: 0, x2: 0, layer: "objective", depth: 0, points: [0, 0, 10, 0, 0, 10], inspect: inspect("back") },
+      { id: "front", kind: "triangle", x1: 0, x2: 0, layer: "good", depth: 1, points: [0, 0, 4, 0, 0, 4], inspect: inspect("front") },
+      { id: "line", kind: "segment", depth: 2, points: [20, 0, 20, 10], level: 1 },
       { id: "trial", kind: "trial", depth: 3, x: 1, y: 1, group: "good" },
     ];
     expect(hitTestPlay3DScene(items, 1, 1, 0.5)?.id).toBe("front");
@@ -27,7 +28,7 @@ describe("canvas scene", () => {
       { id: "cand-other", kind: "candidate", depth: 0.2, x: 2, y: 2, selected: false, inspect },
       { id: "cand-winner", kind: "candidate", depth: 0.3, x: 2, y: 2, selected: true, inspect },
       { id: "axis-x1", kind: "axis-candidate", depth: 0.2, points: [10, 10, 14, 10], x: 10, y: 10, selected: false, inspect },
-      { id: "surface", kind: "triangle", layer: "good", depth: 5, points: [0, 0, 20, 0, 0, 20], inspect },
+      { id: "surface", kind: "triangle", x1: 0, x2: 0, layer: "good", depth: 5, points: [0, 0, 20, 0, 0, 20], inspect },
     ];
     expect(hitTestPlay3DScene(items, 2.5, 2, 0.5)?.id).toBe("cand-winner");
     expect(hitTestPlay3DScene(items, 12, 10.6, 0.5)?.id).toBe("axis-x1");
@@ -76,7 +77,7 @@ it("paints the CMA-ES bell, clips only the footprint to the floor, and draws mea
   vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: (token: string) => token }));
   try {
     drawScene(canvas, [
-      { id: "bell", kind: "triangle", layer: "cmaes", depth: 0, points: [0, 0, 10, 10, 20, 0], inspect: vi.fn() },
+      { id: "bell", kind: "triangle", x1: 0, x2: 0, layer: "cmaes", depth: 0, points: [0, 0, 10, 10, 20, 0], inspect: vi.fn() },
       { id: "inner", footprint: true, kind: "ellipse-segment", depth: 0, sigmaLevel: 1, points: [10, 10, 20, 20, 10, 10] },
       { id: "outer", footprint: true, kind: "ellipse-segment", depth: 0, sigmaLevel: 2, points: [0, 0, 30, 30, 0, 0] },
       { id: "rise", kind: "ellipse-segment", depth: 0, sigmaLevel: 2, points: [0, 0, 30, 30], dashOffset: -20 },
@@ -158,7 +159,7 @@ it.each([
   vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: (token: string) => token }));
   try {
     drawScene(canvas, [
-      { id: "surface", kind: "triangle", layer, depth: 0, points: [0, 0, 10, 10, 20, 0], inspect: vi.fn() },
+      { id: "surface", kind: "triangle", x1: 0, x2: 0, layer, depth: 0, points: [0, 0, 10, 10, 20, 0], inspect: vi.fn() },
       { id: "shade", kind: "quad", layer, depth: 0, alpha: 0.16, points: [0, 10, 20, 0] },
       { id: "iso", kind: "field-contour", layer, depth: 0, points: [0, 0, 10, 10] },
       { id: "trial", kind: "trial", depth: 0, x: 5, y: 5, group: "gp" },
@@ -169,4 +170,35 @@ it.each([
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it("bounds backing storage while keeping mobile DPR and normal desktop density", () => {
+  expect(canvasPixelRatio(375, 600, 3)).toBe(2);
+  expect(canvasPixelRatio(1280, 720, 1)).toBe(1);
+  for (const [width, height] of [[3840, 2160], [9000, 300], [450, 5000]]) {
+    const ratio = canvasPixelRatio(width, height, 3);
+    expect(Math.max(width, height) * ratio).toBeLessThanOrEqual(4096);
+    expect(Math.floor(width * ratio) * Math.floor(height * ratio)).toBeLessThanOrEqual(4194304);
+  }
+});
+
+it("distinguishes hidden plots from missing or lost contexts", () => {
+  const box = { x: 0, y: 0, width: 100, height: 100 };
+  const getContext = vi.fn();
+  const canvas = { clientWidth: 0, clientHeight: 100, getContext };
+  const paint = () => drawScene(canvas as unknown as HTMLCanvasElement, [], [], box);
+  expect(paint()).toBe("hidden");
+  expect(getContext).not.toHaveBeenCalled();
+  canvas.clientWidth = 100;
+  getContext.mockReturnValueOnce(null).mockReturnValueOnce({ isContextLost: () => true });
+  expect(paint()).toBe("unavailable");
+  expect(paint()).toBe("unavailable");
+});
+
+it("ignores collapsed triangles in surface hit testing", () => {
+  const item: Play3DSceneItem = {
+    id: "collapsed", kind: "triangle", layer: "objective", depth: 1,
+    x1: 0, x2: 0, points: [2, 2, 2, 2, 2, 2], inspect: vi.fn(),
+  };
+  expect(hitTestPlay3DScene([item], 8, 8, 1)).toBeNull();
 });

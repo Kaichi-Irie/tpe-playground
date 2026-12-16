@@ -141,6 +141,25 @@ describe("GP kernels and posterior", () => {
 describe("GP acquisitions and posterior draws", () => {
   const training = [observation(0, 0, -1), observation(1, 1, 2)];
 
+  it.each([box, box2D])("keeps predictions, proposals and seeded draws stable when interleaved for $id", (problem) => {
+    const input = problem === box ? training : [
+      { id: 0, params: { x: 0, y: -1 }, objectives: [-1], constraints: [] },
+      { id: 1, params: { x: 1, y: 2 }, objectives: [2], constraints: [] },
+    ];
+    const points = problem === box ? [{ x: -2 }, { x: 0.5 }, { x: 3 }] : [
+      { x: -2, y: 1 }, { x: 0.5, y: -2 }, { x: 3, y: 0 },
+    ];
+    const model = fitGp(problem, input, { acquisition: "ei" });
+    const predictions = model.predict(points);
+    const draws = model.samplePosterior(points, 3, 42);
+    const proposal = model.propose(42);
+    expect(points.map((point) => model.predict([point])[0])).toEqual(predictions);
+    expect(model.samplePosterior(points, 3, 42)).toEqual(draws);
+    expect(model.propose(42)).toEqual(proposal);
+    expect(model.predict(points)).toEqual(predictions);
+    expect(model.samplePosterior(points, 3, 42)).toEqual(draws);
+  });
+
   it("uses beta to trade off exploitation and exploration", () => {
     const [near, far] = [{ x: 0 }, { x: -5 }];
     const exploit = fitGp(box, training, { beta: 0, noise: 0 });

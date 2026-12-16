@@ -1,5 +1,5 @@
 import { scalarContours } from "./contours";
-import type { Play3DSceneItem } from "./Play3DCanvas";
+import type { Play3DSceneItem, Play3DSurfaceLayer } from "./play3dScene";
 import type { createTwoParamObjectiveView } from "./twoParamObjectiveView";
 import type { buildTwoParamView } from "./twoParamTpe";
 import type { buildTwoParamGpView } from "./twoParamGp";
@@ -83,12 +83,30 @@ export function createTopObjectiveTint(evaluate: (x1: number, x2: number) => num
   return items;
 }
 
+// TPE paints one layer at a time. GP keeps every contour above the shading.
+function appendField<T extends { x1: number; x2: number }>(
+  grid: readonly (readonly T[])[], layer: Play3DSurfaceLayer, peak: number, valueAt: (point: T) => number,
+  shading: (Quad | FieldContour)[], contours: (Quad | FieldContour)[],
+) {
+  for (let i = 0; i < grid.length - 1; i++) for (let j = 0; j < grid[i].length - 1; j++) {
+    const a = grid[i][j], b = grid[i + 1][j], c = grid[i + 1][j + 1], d = grid[i][j + 1];
+    const t = (valueAt(a) + valueAt(b) + valueAt(c) + valueAt(d)) / 4;
+    if (t < 0.02) continue;
+    shading.push({ id: `${layer}-cell-${i}-${j}`, depth: 0, kind: "quad", layer, alpha: peak * t,
+      points: [a.x1, a.x2, c.x1, c.x2] });
+  }
+  scalarContours(grid, contourLevels, valueAt).forEach(({ a, b }, index) => {
+    contours.push({ id: `${layer}-iso-${index}`, depth: 0, kind: "field-contour", layer, points: [a.x1, a.x2, b.x1, b.x2] });
+  });
+}
+
 export function createTopFieldItems(model: Model, visible: FieldVisibility) {
   const items: (Quad | FieldContour)[] = [];
   if (!model.hasDensities) return items;
   for (const { key, peak } of fields) {
     if (!visible[key]) continue;
-    const high = Math.max(...model.grid.flatMap((row) => row.map((point) => point[key])));
+    let high = -Infinity;
+    for (const row of model.grid) for (const point of row) high = Math.max(high, point[key]);
     const positiveAcquisition = key === "acquisition" && high > 0;
     const scaleLow = model.scales[key][0];
     const low = positiveAcquisition ? Math.max(scaleLow, 0) : scaleLow;
@@ -97,17 +115,7 @@ export function createTopFieldItems(model: Model, visible: FieldVisibility) {
       const value = positiveAcquisition ? Math.max(point[key], 0) : point[key];
       return (value - low) / (high - low);
     };
-    const grid = model.grid;
-    for (let i = 0; i < grid.length - 1; i++) for (let j = 0; j < grid[i].length - 1; j++) {
-      const a = grid[i][j], b = grid[i + 1][j], c = grid[i + 1][j + 1], d = grid[i][j + 1];
-      const t = (valueAt(a) + valueAt(b) + valueAt(c) + valueAt(d)) / 4;
-      if (t < 0.02) continue;
-      items.push({ id: `${key}-cell-${i}-${j}`, depth: 0, kind: "quad", layer: key, alpha: peak * t,
-        points: [a.x1, a.x2, c.x1, c.x2] });
-    }
-    scalarContours(grid, contourLevels, valueAt).forEach(({ a, b }, index) => {
-      items.push({ id: `${key}-iso-${index}`, depth: 0, kind: "field-contour", layer: key, points: [a.x1, a.x2, b.x1, b.x2] });
-    });
+    appendField(model.grid, key, peak, valueAt, items, items);
   }
   return items;
 }
@@ -129,16 +137,7 @@ export function createTopGpFieldItems(model: GpModel, visible: GpVisibility) {
     const { grid, scales } = model;
     const [low, high] = scales[key];
     const valueAt = (point: GpModel["grid"][number][number]) => (point[value] - low) / (high - low);
-    for (let i = 0; i < grid.length - 1; i++) for (let j = 0; j < grid[i].length - 1; j++) {
-      const a = grid[i][j], b = grid[i + 1][j], c = grid[i + 1][j + 1], d = grid[i][j + 1];
-      const t = (valueAt(a) + valueAt(b) + valueAt(c) + valueAt(d)) / 4;
-      if (t < 0.02) continue;
-      shading.push({ id: `${layer}-cell-${i}-${j}`, depth: 0, kind: "quad", layer, alpha: peak * t,
-        points: [a.x1, a.x2, c.x1, c.x2] });
-    }
-    scalarContours(grid, contourLevels, valueAt).forEach(({ a, b }, index) => {
-      contours.push({ id: `${layer}-iso-${index}`, depth: 0, kind: "field-contour", layer, points: [a.x1, a.x2, b.x1, b.x2] });
-    });
+    appendField(grid, layer, peak, valueAt, shading, contours);
   }
   return [...shading, ...contours];
 }

@@ -2,12 +2,11 @@ import { TopBar } from "./TopBar";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ChunkLoadComplete } from "./chunkReload";
 import Play2D from "./Play2D";
+import Play3D from "./Play3D";
 import { playPageHrefs, readRoute, type Route } from "./shareSearch";
-import { lazy, Suspense, useCallback, useEffect, useState, type MouseEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, type MouseEvent } from "react";
 
 const StepExplanation = lazy(() => import("./StepExplanation"));
-
-const Play3D = lazy(() => import("./Play3D"));
 
 function initialTheme(): boolean {
   if (typeof window === "undefined") return true;
@@ -18,8 +17,11 @@ function initialTheme(): boolean {
   return window.matchMedia ? !window.matchMedia("(prefers-color-scheme: light)").matches : true;
 }
 
-export default function App({ initialRoute = { page: "play-2d", share: null } }: { initialRoute?: Route } = {}) {
-  const [route, setRoute] = useState(() => ({ ...initialRoute, visit: 0, navigation: 0 }));
+export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
+  const [route, setRoute] = useState(() => {
+    const start = initialRoute ?? readRoute(typeof window === "undefined" ? "" : window.location.hash);
+    return { ...start, visit: 0, navigation: 0, visited2D: start.page === "play-2d" };
+  });
   const { page } = route;
   // Keep the Lab mounted after the first visit so its stage, progress, and settings survive tab switches.
   const [labVisited, setLabVisited] = useState(page === "lab");
@@ -29,12 +31,13 @@ export default function App({ initialRoute = { page: "play-2d", share: null } }:
     const next = readRoute(window.location.hash);
     setRoute((current) => ({
       ...next,
+      visited2D: current.visited2D || next.page === "play-2d",
       visit: current.page === next.page && !next.share ? current.visit : current.visit + 1,
       // Play 2D also pauses on hash changes that keep the same page and visit.
       navigation: current.navigation + 1,
     }));
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     window.addEventListener("hashchange", syncRoute);
     return () => window.removeEventListener("hashchange", syncRoute);
   }, [syncRoute]);
@@ -49,7 +52,8 @@ export default function App({ initialRoute = { page: "play-2d", share: null } }:
   }
   const [dark, setDark] = useState(initialTheme);
   useEffect(() => {
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    const theme = dark ? "dark" : "light";
+    if (document.documentElement.dataset.theme !== theme) document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#21252b" : "#f2f3f5");
   }, [dark]);
   return (
@@ -62,9 +66,9 @@ export default function App({ initialRoute = { page: "play-2d", share: null } }:
       <ErrorBoundary routeKey={`${page}:${route.visit}`} onError={() => setLabVisited(false)}>
       {(labVisited || page === "lab") && <div hidden={page !== "lab"} className="lab-page"><Suspense fallback={<p>Loading explanation…</p>}><StepExplanation visible={page === "lab"} initialStage={route.page === "lab" ? route.labStage : undefined} stageNavigation={route.navigation} algorithmContainer={page === "lab" ? algorithmContainer : null} />{page === "lab" && <ChunkLoadComplete />}</Suspense></div>}
       <div hidden={page === "about" || page === "lab"} className="play-page">
-      {page === "play-3d" ? <Suspense fallback={<p>Loading 3D explorer…</p>}><Play3D key={route.visit} sharedSettings={route.share} /><ChunkLoadComplete /></Suspense> : null}
-      <Play2D active={page === "play-2d"} hidden={page !== "play-2d"} sharedSettings={page === "play-2d" ? route.share : null}
-        visit={route.visit} navigation={route.navigation} />
+      {page === "play-3d" && <Play3D key={route.visit} sharedSettings={route.share} />}
+      {route.visited2D && <Play2D active={page === "play-2d"} hidden={page !== "play-2d"} sharedSettings={page === "play-2d" ? route.share : null}
+        visit={route.visit} navigation={route.navigation} />}
       </div>
       <article hidden={page !== "about"} className="about-page" aria-label="About">
         <figure className="tpe-mascot">
@@ -115,7 +119,7 @@ export default function App({ initialRoute = { page: "play-2d", share: null } }:
           </ol>
         </section>
       </article>
-      {(page === "play-2d" || page === "about") && <ChunkLoadComplete />}
+      {page !== "lab" && <ChunkLoadComplete />}
       </ErrorBoundary>
       <footer><span>Browser-only computation</span></footer>
     </main>

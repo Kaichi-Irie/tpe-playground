@@ -296,13 +296,15 @@ function modelRuntime(
   const n = observations.length;
   const covariance = (a: readonly number[], b: readonly number[]) =>
     kernelValue(config.kernel, euclideanDistance(a, b), resolvedLengthScale);
-  const conditionAt = (coords: readonly number[]) => {
-    const cross = Float64Array.from(observations, (observation) => covariance(coords, observation.coords));
-    return { mean: dot(cross, alpha), projected: solveLower(lower, n, cross) };
+  const crossScratch = new Float64Array(n);
+  const projectedScratch = new Float64Array(n);
+  const conditionAt = (coords: readonly number[], projected: Float64Array) => {
+    for (let i = 0; i < n; i++) crossScratch[i] = covariance(coords, observations[i].coords);
+    return { mean: dot(crossScratch, alpha), projected: solveLower(lower, n, crossScratch, projected) };
   };
   const objectiveMean = (mean: number) => direction * (yMean + yStd * mean);
   const evaluate = (coords: readonly number[]): Candidate => {
-    const conditioned = conditionAt(coords);
+    const conditioned = conditionAt(coords, projectedScratch);
     const mean = objectiveMean(conditioned.mean);
     const std = yStd * Math.sqrt(Math.max(0, 1 - dot(conditioned.projected, conditioned.projected)));
     let acquisition: number;
@@ -326,7 +328,7 @@ function modelRuntime(
       if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid GP posterior sample count.");
       if (count === 0) return [];
       const coords = points.map((point) => pointCoordinates(point, parameters));
-      const conditioned = coords.map(conditionAt);
+      const conditioned = coords.map((point) => conditionAt(point, new Float64Array(n)));
       const size = coords.length;
       const matrix = new Float64Array(size * size);
       for (let i = 0; i < size; i++) {

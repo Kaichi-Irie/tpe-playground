@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /** Design size of --chart-base: chart text and label geometry are authored at 1×. */
 const chartBaseDesignPx = 14.4;
@@ -31,17 +31,33 @@ export function useChartTypeScale(ref: RefObject<SVGSVGElement | null>) {
 
 export function usePlotSize() {
   const ref = useRef<SVGSVGElement>(null);
-  const typeScale = useChartTypeScale(ref);
-  const [size, setSize] = useState({ width: 1110, height: 470 });
-  useEffect(() => {
+  const [size, setSize] = useState(() => ({
+    width: typeof window === "undefined" ? 1110 : window.innerWidth || 1110,
+    height: 470, typeScale: 1, measured: false,
+  }));
+  useLayoutEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const update = (width: number, height: number) => {
-      if (width > 0 && height > 0) setSize((previous) => previous.width === width && previous.height === height ? previous : { width, height });
+    const update = () => {
+      // An outer SVG can have a layout box even when its client size is zero.
+      const width = element.clientWidth || Math.round(element.getBoundingClientRect().width);
+      const height = element.clientHeight || Math.round(element.getBoundingClientRect().height);
+      if (!width || !height) {
+        setSize((previous) => previous.measured ? { ...previous, measured: false } : previous);
+        return;
+      }
+      const typeScale = readTypeScale(element);
+      setSize((previous) => previous.measured && previous.width === width && previous.height === height && previous.typeScale === typeScale
+        ? previous : { width, height, typeScale, measured: true });
     };
-    const observer = new ResizeObserver(([entry]) => update(Math.round(entry.contentRect.width), Math.round(entry.contentRect.height)));
+    update();
+    const observer = new ResizeObserver(update);
     observer.observe(element);
-    return () => observer.disconnect();
+    window.addEventListener("resize", update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", update);
+    };
   }, []);
-  return { ref, ...size, typeScale };
+  return { ref, ...size };
 }

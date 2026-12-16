@@ -1,6 +1,31 @@
 import { expect, it } from "vitest";
 import { objectiveContours, scalarContours } from "./contours";
 
+it("preserves level, triangle, and edge order at half-open crossings", () => {
+  const grid = [0, 1].map((x1) => [0, 1].map((x2) => ({ x1, x2, objective: x1 + x2 })));
+  expect(scalarContours(grid, [1, 0.5, 2, 0], (point) => point.objective)).toEqual([
+    { level: 1, a: { x1: 1, x2: 0 }, b: { x1: 0.5, x2: 0.5 } },
+    { level: 1, a: { x1: 0.5, x2: 0.5 }, b: { x1: 0, x2: 1 } },
+    { level: 0.5, a: { x1: 0.5, x2: 0 }, b: { x1: 0.25, x2: 0.25 } },
+    { level: 0.5, a: { x1: 0.25, x2: 0.25 }, b: { x1: 0, x2: 0.5 } },
+  ]);
+  expect(objectiveContours(grid, [1])).toEqual([
+    { level: 1, a: { x1: 1, x2: 0, objective: 1 }, b: { x1: 0.5, x2: 0.5, objective: 1 } },
+    { level: 1, a: { x1: 0.5, x2: 0.5, objective: 1 }, b: { x1: 0, x2: 1, objective: 1 } },
+  ]);
+});
+
+it("filters coincident crossings while retaining a contour edge at the level", () => {
+  const grid = [
+    [{ x1: 0, x2: 0, value: 0 }, { x1: 0, x2: 1, value: 1 }],
+    [{ x1: 1, x2: 0, value: 1 }, { x1: 1, x2: 1, value: 1 }],
+  ];
+  expect(scalarContours(grid, [1], (point) => point.value)).toEqual([
+    { level: 1, a: { x1: 1, x2: 0 }, b: { x1: 1, x2: 1 } },
+    { level: 1, a: { x1: 1, x2: 1 }, b: { x1: 0, x2: 1 } },
+  ]);
+});
+
 it("interpolates contour crossings on a plane without degenerate segments", () => {
   const grid = Array.from({ length: 3 }, (_, x1) => Array.from({ length: 3 }, (_, x2) => ({ x1, x2, objective: x1 + x2 })));
   const segments = objectiveContours(grid, [0, 0.5, 1, 2, 3.5, 4, 5]);

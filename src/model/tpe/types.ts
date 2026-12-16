@@ -1,4 +1,4 @@
-import type { Observation, Parameter, Point, Problem } from "../types";
+import type { Parameter, Point, Problem } from "../types";
 import type { BandwidthRule } from "./bandwidth";
 
 export type DensityMode = "univariate" | "multivariate";
