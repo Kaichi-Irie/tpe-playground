@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, type ToggleEvent } from "react";
 
-type Overlay = "tune" | "performance" | "compare";
+type Overlay = "tune" | "performance";
 
 export function nextPlayOverlay(current: Overlay | null, overlay: Overlay, open: boolean): Overlay | null {
   if (open) return overlay;
@@ -20,7 +20,6 @@ export function usePlayOverlays() {
   }, []);
 
   const onTuneOpenChange = useCallback((open: boolean) => change("tune", open), [change]);
-  const onCompareOpenChange = useCallback((open: boolean) => change("compare", open), [change]);
   function onPerformanceToggle(event: ToggleEvent<HTMLDetailsElement>) {
     change("performance", event.currentTarget.open);
   }
@@ -28,7 +27,6 @@ export function usePlayOverlays() {
   return {
     tune: { tuneOpen: active === "tune", onTuneOpenChange },
     performance: { ref: performanceRef, onToggle: onPerformanceToggle },
-    compare: { open: active === "compare", onOpenChange: onCompareOpenChange },
     performanceOpen: active === "performance",
     suppressGuide: active !== null,
   };

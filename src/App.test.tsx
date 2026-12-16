@@ -38,10 +38,6 @@ it("keeps a single Play overlay open even when native details reports its close 
   expect(active).toBe("tune");
   active = nextPlayOverlay(active, "performance", false);
   expect(active).toBe("tune");
-  active = nextPlayOverlay(active, "compare", true);
-  expect(active).toBe("compare");
-  expect(nextPlayOverlay(active, "compare", false)).toBeNull();
-  expect(nextPlayOverlay("performance", "compare", true)).toBe("compare");
 });
 
 it("renders the density explorer with playback controls and an empty initial history", () => {
