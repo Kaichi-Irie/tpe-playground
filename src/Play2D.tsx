@@ -22,7 +22,7 @@ import { logTruncatedNormalPeak } from "./model/tpe/truncnorm";
 import { GpSettingsPanel } from "./GpSettingsPanel";
 import type { GpSettings } from "./gpSettings";
 import { prepareOneParamGpView, emptyOneParamGpPlayback, keepOneParamGpObservations, moveOneParamGpPlayback, proposeOneParamGp } from "./oneParamGp";
-import { samplersForPage, type CompareSamplerId } from "./samplers";
+import { samplersForPage, type CompareSamplerId, type SamplerId } from "./samplers";
 import { usePlayOverlays } from "./usePlayOverlays";
 import { seekPlayback } from "./seekPlayback";
 
@@ -60,6 +60,8 @@ const gpLayers = [
 ] as const satisfies readonly PlotLayerItem[];
 
 const noTrials: readonly Trial[] = [];
+// TPE moves up to this many trials synchronously before switching to a cooperative seek.
+const immediateTpeSteps = 8;
 type Play2DSampler = "tpe" | "gp";
 
 function plotLine(xs: readonly number[], ys: readonly number[], sx: (x: number) => number, sy: (y: number) => number) {
@@ -164,76 +166,85 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
     return () => window.clearTimeout(timer);
   }, [active, playing, playbackSpeed, step, isGp, compare, advanceGp, moveTpe]);
 
-  function cancelSeek() {
+  const cancelSeek = useCallback(() => {
     seekController.current?.abort();
     seekController.current = null;
     setSeekTarget(null);
     setSeekError(false);
-  }
+  }, []);
 
-  function seekGp(next: number, onComplete?: () => void) {
-    if (next <= gpPlayback.step + 1) {
-      setGpPlayback(advanceGp(gpPlayback, next));
+  // Move every requested history to `next` and publish them together. Short moves stay
+  // synchronous; longer ones yield between chunks and publish nothing if superseded.
+  const moveRuns = useCallback((next: number, ids: readonly CompareSamplerId[], onComplete?: () => void) => {
+    const tpe = ids.includes("tpe"), gp = ids.includes("gp");
+    const seekTpe = tpe && next > playback.step + immediateTpeSteps;
+    const seekGp = gp && next > gpPlayback.step + 1;
+    const publish = (tpeResult?: typeof playback, gpResult?: typeof gpPlayback) => {
+      // Finish all synchronous work before publishing either history.
+      const nextTpe = tpeResult ?? (tpe ? moveTpe(playback, next) : undefined);
+      const nextGp = gpResult ?? (gp ? advanceGp(gpPlayback, next) : undefined);
+      if (nextTpe) setPlayback(nextTpe);
+      if (nextGp) setGpPlayback(nextGp);
       onComplete?.();
+    };
+    if (!seekTpe && !seekGp) {
+      try { publish(); } catch { setSeekError(true); }
       return;
     }
 
+    setPlaying(false);
     const controller = new AbortController();
     seekController.current = controller;
     setSeekTarget(next);
-    void seekPlayback(gpPlayback, (state) => state.step, next, trialLimit, moveGp, controller.signal)
-      .then((result) => {
-        if (!result || controller.signal.aborted) return;
-        setGpPlayback(result);
-        onComplete?.();
-      })
-      .catch(() => { if (!controller.signal.aborted) setSeekError(true); })
-      .finally(() => {
-        if (seekController.current !== controller) return;
-        seekController.current = null;
-        setSeekTarget(null);
-      });
-  }
+    const { signal } = controller;
+    void Promise.all([
+      seekTpe ? seekPlayback(playback, (state) => state.step, next, trialLimit, moveTpe, signal) : undefined,
+      seekGp ? seekPlayback(gpPlayback, (state) => state.step, next, trialLimit, moveGp, signal) : undefined,
+    ]).then(([tpeResult, gpResult]) => {
+      if (signal.aborted || tpeResult === null || gpResult === null) return;
+      publish(tpeResult, gpResult);
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      setSeekError(true);
+    }).finally(() => {
+      if (seekController.current !== controller) return;
+      seekController.current = null;
+      setSeekTarget(null);
+    });
+  }, [playback, gpPlayback, moveTpe, advanceGp, moveGp]);
 
-  function moveTo(next: number) {
+  const moveTo = useCallback((next: number) => {
     cancelSeek();
     setPlaying(false);
     setSelected(null);
-    const moveTpeToTarget = () => {
-      if (!isGp || compare.includes("tpe")) setPlayback((current) => moveTpe(current, next));
-    };
-    if (isGp || compare.includes("gp")) seekGp(next, moveTpeToTarget);
-    else moveTpeToTarget();
-  }
+    moveRuns(next, [sampler, ...compare]);
+  }, [cancelSeek, moveRuns, sampler, compare]);
 
-  function changeCompare(next: CompareSamplerId[]) {
+  const changeCompare = useCallback((next: CompareSamplerId[]) => {
     cancelSeek();
-    const commit = () => {
-      if (next.includes("tpe") && !compare.includes("tpe")) setPlayback((current) => moveTpe(current, step));
-      setSearch((current) => ({ ...current, compare: next }));
-    };
-    if (next.includes("gp") && !compare.includes("gp")) {
-      if (step > gpPlayback.step + 1) setPlaying(false);
-      seekGp(step, commit);
-    } else commit();
-  }
+    moveRuns(step, next.filter((id) => !compare.includes(id)),
+      () => setSearch((current) => ({ ...current, compare: next })));
+  }, [cancelSeek, moveRuns, step, compare]);
 
-  function changeSampler(next: Play2DSampler) {
+  const changeSampler = useCallback((next: Play2DSampler) => {
     cancelSeek();
     if (next === sampler) return;
     setPlaying(false);
-    setSelected(null);
-    setHoverX(null);
-    const commit = () => setSearch((current) => ({
-      ...current, sampler: next, compare: compare.map((id) => id === next ? sampler : id),
-    }));
+    const commit = () => {
+      setSelected(null);
+      setHoverX(null);
+      setSearch((current) => ({
+        ...current, sampler: next, compare: current.compare.map((id) => id === next ? sampler : id),
+      }));
+    };
     if (compare.includes(next)) commit();
-    else if (next === "gp") seekGp(step, commit);
-    else {
-      setPlayback((current) => moveTpe(current, step));
-      commit();
-    }
-  }
+    else moveRuns(step, [next], commit);
+  }, [cancelSeek, moveRuns, sampler, compare, step]);
+
+  const focusSampler = useCallback((id: SamplerId) => {
+    if (id === "tpe" || id === "gp") changeSampler(id);
+  }, [changeSampler]);
 
   function editGp(next: GpSettings) {
     cancelSeek();
@@ -495,7 +506,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
       <details className="performance-monitor" {...overlays.performance}>
         <summary><span className="performance-caption">Best f(x) <strong title={bestValue}>{bestValue}</strong></span><span>Performance{hasExtraCompare && ` · vs ${compare.length}`} <span aria-hidden="true">⌄</span></span></summary>
         <ProgressComparison trials={trials} proposals={isGp ? undefined : proposals} randomOnly={activeStartupTrials >= trialLimit} seed={seed}
-          objectivePreset={objectivePreset} compare={compare} onCompareChange={changeCompare} onFocusSampler={(id) => { if (id === "tpe" || id === "gp") changeSampler(id); }} onSeek={moveTo} active={overlays.performanceOpen} comparedTrials={comparedTrials} currentSampler={sampler} currentLabel={isGp ? (gpSettings.startupTrials >= trialLimit ? "Random only" : "GP") : undefined} />
+          objectivePreset={objectivePreset} compare={compare} onCompareChange={changeCompare} onFocusSampler={focusSampler} onSeek={moveTo} active={overlays.performanceOpen} comparedTrials={comparedTrials} currentSampler={sampler} currentLabel={isGp ? (gpSettings.startupTrials >= trialLimit ? "Random only" : "GP") : undefined} />
       </details>
     </div>
   );
