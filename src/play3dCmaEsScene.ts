@@ -1,5 +1,5 @@
 import type { CmaEsSnapshot, CovarianceEllipse2D } from "./model/cmaes/types";
-import type { Play3DSceneItem } from "./Play3DCanvas";
+import type { Play3DSceneItem } from "./play3dScene";
 import type { TwoParamProjectedPoint } from "./projectTwoParamSurface";
 import type { TwoParamSurfaceVertex } from "./twoParamSurfaceMesh";
 
@@ -115,6 +115,10 @@ export function buildCmaEsScene(
 
   if (distributionVisible) {
     const logPeak = -Math.log(2 * Math.PI) - Math.log(ellipse.radii1Sigma[0]) - Math.log(ellipse.radii1Sigma[1]);
+    const inspect = (x1: number, x2: number) => {
+      const logRatio = gaussianLogRatio(ellipse, { x1, x2 });
+      onInspect(`CMA-ES N(m, σ²C) · x₁ = ${x1.toFixed(2)}, x₂ = ${x2.toFixed(2)} · rel. density = ${Math.exp(logRatio).toPrecision(4)} · log p(x) = ${(logPeak + logRatio).toPrecision(4)}`);
+    };
     const projected = new Map<TwoParamSurfaceVertex, TwoParamProjectedPoint>();
     for (const [index, triangle] of bell.entries()) {
       const [a, b, c] = triangle.map((vertex) => {
@@ -129,13 +133,9 @@ export function buildCmaEsScene(
         id: `cmaes-${index}`, kind: "triangle", layer: "cmaes",
         points: [a.x, a.y, b.x, b.y, c.x, c.y],
         depth: (a.depth + b.depth + c.depth) / 3,
-        inspect: () => {
-          const [a, b, c] = triangle;
-          const x1 = (a.x1 + b.x1 + c.x1) / 3;
-          const x2 = (a.x2 + b.x2 + c.x2) / 3;
-          const logRatio = gaussianLogRatio(ellipse, { x1, x2 });
-          onInspect(`CMA-ES N(m, σ²C) · x₁ = ${x1.toFixed(2)}, x₂ = ${x2.toFixed(2)} · rel. density = ${Math.exp(logRatio).toPrecision(4)} · log p(x) = ${(logPeak + logRatio).toPrecision(4)}`);
-        },
+        x1: (triangle[0].x1 + triangle[1].x1 + triangle[2].x1) / 3,
+        x2: (triangle[0].x2 + triangle[1].x2 + triangle[2].x2) / 3,
+        inspect,
       });
     }
 

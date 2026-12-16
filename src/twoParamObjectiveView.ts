@@ -31,12 +31,14 @@ export function createTwoParamObjectiveView(preset: TwoParamObjectivePreset, con
     });
   });
   const low = optimum.value;
-  const high = Math.max(...grid.flat().map((point) => point.objective));
+  let high = -Infinity;
+  for (const row of grid) for (const point of row) high = Math.max(high, point.objective);
   const range = high - low;
   const softening = preset === "rosenbrock" ? 0.001 : range / 1000;
+  const logRange = Math.log1p(range / softening);
   const normalize = (value: number, scale: ObjectiveHeightScale) => {
     const gap = Math.max(0, value - low);
-    return scale === "linear" ? gap / range : Math.log1p(gap / softening) / Math.log1p(range / softening);
+    return scale === "linear" ? gap / range : Math.log1p(gap / softening) / logRange;
   };
   // Geometric levels reveal the bottom without changing the function or its height.
   const levels = preset === "rosenbrock"

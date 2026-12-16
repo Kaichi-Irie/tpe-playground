@@ -8,9 +8,9 @@ import { Play3DPerformance } from "./Play3DPerformance";
 import Play2D from "./Play2D";
 import Play3D from "./Play3D";
 import { PlaybackControls } from "./PlaybackControls";
+import { Play3DPlot } from "./Play3DPlot";
 import { Play3DCanvas } from "./Play3DCanvas";
 import { Play3DConstraintSettings } from "./Play3DConstraintSettings";
-import { gpDefaults } from "./gpSettings";
 import { compareOptionsForPage, getCompareSampler } from "./samplers";
 import { createShareUrl, readPlay2DSharedSearch, readPlay3DSharedSearch, readRoute, type ShareExperiment } from "./shareSearch";
 import { defaults, prior, searchDefaults, trialLimit } from "./oneParamTpe";
@@ -18,6 +18,7 @@ import { objectivePresets } from "./objectives";
 import { twoParamDefaultModelSettings, twoParamObjectivePresets, twoParamSettings } from "./twoParamTpe";
 
 vi.mock("react", { spy: true });
+vi.mock("./Play3DCanvas", () => ({ Play3DCanvas: vi.fn(() => null) }));
 
 const settings2D = { ...defaults, ...searchDefaults, priorWeight: prior.weight };
 const settings3D = { ...twoParamDefaultModelSettings, bandwidthRule: "constant" as const };
@@ -192,6 +193,26 @@ describe("Compare in Play", () => {
     expect(comparison().comparedTrials?.[0].trials).toHaveLength(1);
   });
 
+  it("drops deferred 3D observations on restart", () => {
+    const render = renderStatefully(() => Play3D());
+    const defer = vi.mocked(React.useDeferredValue);
+    propsOf(render(), PlaybackControls).onMove(1);
+    const first = render();
+    const previous = defer.mock.calls.at(-1)![0];
+    propsOf(first, PlaybackControls).onMove(2);
+    defer.mockReturnValueOnce(previous);
+    const updating = render();
+    expect(propsOf(updating, PlaybackControls).step).toBe(2);
+    const plot = propsOf(updating, Play3DPlot);
+    expect(plot.model?.trials).toHaveLength(1);
+
+    propsOf(updating, Play3DConstraintSettings).onPresetChange("disk");
+    defer.mockReturnValueOnce(previous);
+    const reset = propsOf(render(), Play3DPlot);
+    expect(reset.constraintPreset).toBe("disk");
+    expect(reset.model?.trials).toHaveLength(0);
+  });
+
   it("keeps 3D canvas free of comparison items while seeking, swapping and filtering", async () => {
     const render = renderStatefully(() => Play3D({ initialViewMode: "top" }));
     const [details] = findElements(render(), ({ props }) => props.className === "performance-monitor");
@@ -202,7 +223,13 @@ describe("Compare in Play", () => {
     await vi.waitFor(() => expect(propsOf(render(), PlaybackControls).step).toBe(2));
     performance().onCompareChange?.(["cmaes", "gp", "random"]);
     await vi.waitFor(() => expect(performance().compare).toEqual(["cmaes", "gp", "random"]));
-    const assertNoOverlays = () => expect(propsOf(render(), Play3DCanvas).items.filter(({ kind }) => String(kind).startsWith("compare-"))).toHaveLength(0);
+    const assertNoOverlays = () => {
+      const props = propsOf(render(), Play3DPlot);
+      vi.mocked(Play3DCanvas).mockClear();
+      renderToStaticMarkup(<Play3DPlot {...props} />);
+      const { items } = vi.mocked(Play3DCanvas).mock.calls[0][0];
+      expect(items.filter(({ kind }) => String(kind).startsWith("compare-"))).toHaveLength(0);
+    };
     assertNoOverlays();
     expect(performance().comparedTrials?.map(({ trials }) => trials.length)).toEqual([2, 2]);
     propsOf(render(), PlaybackControls).onMove(5);

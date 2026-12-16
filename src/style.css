@@ -362,6 +362,10 @@ progress::-moz-progress-bar { background: var(--accent); }
 .scene-play-3d:active { cursor: grabbing; }
 /* Surfaces, contours, floor and markers are painted by Play3DCanvas. */
 .scene-canvas-play-3d { display: block; pointer-events: none; }
+.scene-unavailable {
+  position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  padding: 12px; border-radius: 8px; background: var(--surface); color: var(--text); text-align: center;
+}
 .axes-play-3d line { stroke: var(--muted); stroke-width: 1; }
 .axes-play-3d text { fill: var(--text); font-size: calc(13 * var(--chart-px)); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
 /* Invisible, focusable twins of the painted trial markers. */

@@ -48,6 +48,7 @@ export function evaluateFieldGrid2D(model: FittedTpeModel, xId: string, xs: read
   if (ids.length !== 2 || xId === yId || !ids.includes(xId) || !ids.includes(yId) || [...xs, ...ys].some((v) => !Number.isFinite(v))) throw new Error("Invalid visualization grid.");
   const groups = model.snapshot.groups.map((group) => {
     if (group.parameterIds.length === 2) return {
+      kind: "grid" as const,
       good: logDensityGrid2D(group.good, xId, xs, yId, ys),
       bad: logDensityGrid2D(group.bad, xId, xs, yId, ys),
     };
@@ -57,13 +58,24 @@ export function evaluateFieldGrid2D(model: FittedTpeModel, xId: string, xs: read
     const logL = coordinates.map((value) => good({ [id]: value }));
     const logG = coordinates.map((value) => bad({ [id]: value }));
     return {
-      good: xs.map((_, i) => ys.map((_, j) => logL[id === xId ? i : j])),
-      bad: xs.map((_, i) => ys.map((_, j) => logG[id === xId ? i : j])),
+      kind: "axis" as const,
+      xAxis: id === xId,
+      good: logL,
+      bad: logG,
     };
   });
   return xs.map((_, i) => ys.map((_, j) => {
     let logL = 0, logG = 0;
-    for (const group of groups) { logL += group.good[i][j]; logG += group.bad[i][j]; }
+    for (const group of groups) {
+      if (group.kind === "grid") {
+        logL += group.good[i][j];
+        logG += group.bad[i][j];
+      } else {
+        const index = group.xAxis ? i : j;
+        logL += group.good[index];
+        logG += group.bad[index];
+      }
+    }
     return { "good-density": Math.exp(logL), "bad-density": Math.exp(logG), "log-ratio": logL - logG };
   }));
 }

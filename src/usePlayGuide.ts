@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { completedPlayGuides, loadSeenPlayGuides, nextPlayGuide, saveSeenPlayGuides, type PlayGuideContext, type PlayGuideId } from "./playGuides";
 
 export function usePlayGuide<T extends HTMLElement = HTMLElement>({ page, step, startupTrials, acquisitionVisible, seeking }: PlayGuideContext, enabled = true) {
@@ -8,11 +8,11 @@ export function usePlayGuide<T extends HTMLElement = HTMLElement>({ page, step, 
   const context = useMemo(() => ({ page, step, startupTrials, acquisitionVisible, seeking }), [page, step, startupTrials, acquisitionVisible, seeking]);
   const active = enabled ? nextPlayGuide(context, seen) : null;
 
-  function retire(...ids: PlayGuideId[]) {
+  const retire = useCallback((...ids: PlayGuideId[]) => {
     setSeen((current) => ids.some((id) => !current.has(id)) ? new Set([...current, ...ids]) : current);
-  }
+  }, []);
 
-  useEffect(() => { retire(...completedPlayGuides(context)); }, [context]);
+  useEffect(() => { retire(...completedPlayGuides(context)); }, [context, retire]);
   useEffect(() => { saveSeenPlayGuides(page, seen); }, [page, seen]);
 
   function dismiss(keyboard: boolean) {

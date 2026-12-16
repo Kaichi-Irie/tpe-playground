@@ -43,7 +43,7 @@ describe("prepared surface projection", () => {
     const prepared = prepareTwoParamSurface(mesh, "good", (x, y) => inspected.push([x, y]));
     let calls = 0;
     const result = projectTwoParamSurface(prepared, (x, y, depth) => { calls++; return { x, y, depth }; });
-    result.forEach((item) => { if (item.kind === "triangle") item.inspect(); });
+    result.forEach((item) => { if (item.kind === "triangle") item.inspect(item.x1, item.x2); });
     expect(calls).toBe(4);
     expect(inspected).toEqual([[5 / 3, -5 / 3], [-5 / 3, 5 / 3]]);
     expect(result.map((item) => item.id)).toEqual(["good-0-0-0", "good-0-0-1"]);

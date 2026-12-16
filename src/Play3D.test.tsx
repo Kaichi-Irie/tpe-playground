@@ -120,7 +120,7 @@ it("builds a clipped CMA-ES bell with exact Gaussian heights and ring levels", (
   const [a, b, c] = bell[0];
   const centroid = { x1: (a.x1 + b.x1 + c.x1) / 3, x2: (a.x2 + b.x2 + c.x2) / 3 };
   const logDensity = fitted.logDensity([centroid])[0];
-  triangles[0].inspect();
+  triangles[0].inspect(triangles[0].x1, triangles[0].x2);
   expect(inspect).toHaveBeenCalledWith(
     `CMA-ES N(m, σ²C) · x₁ = ${centroid.x1.toFixed(2)}, x₂ = ${centroid.x2.toFixed(2)} · rel. density = ${Math.exp(logDensity - logPeak).toPrecision(4)} · log p(x) = ${logDensity.toPrecision(4)}`,
   );

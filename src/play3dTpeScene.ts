@@ -1,4 +1,4 @@
-import type { Play3DSceneItem } from "./Play3DCanvas";
+import type { Play3DSceneItem } from "./play3dScene";
 import type { TwoParamProjectedPoint } from "./projectTwoParamSurface";
 import type { TwoParamProposal } from "./twoParamTpe";
 

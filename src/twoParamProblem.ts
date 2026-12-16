@@ -1,5 +1,6 @@
 import type { Observation, Problem } from "./model/types";
 import { getTwoParamConstraint, twoParamConstrainedOptima, type TwoParamConstraintPreset } from "./twoParamConstraints";
+import { totalViolation } from "./model/tpe/partition";
 
 export interface TwoParamTrial { id: number; x1: number; x2: number; value: number; constraints: number[]; violation: number }
 export const twoParamTrialLimit = 200;
@@ -18,6 +19,15 @@ export type TwoParamObjectivePreset = keyof typeof twoParamObjectivePresets;
 export function getTwoParamObjective(preset: TwoParamObjectivePreset = "multimodal") {
   if (!Object.prototype.hasOwnProperty.call(twoParamObjectivePresets, preset)) throw new Error("Unknown two-parameter objective preset.");
   return twoParamObjectivePresets[preset];
+}
+
+export function createTwoParamTrialEvaluator(objectivePreset?: TwoParamObjectivePreset, constraintPreset?: TwoParamConstraintPreset) {
+  const objective = getTwoParamObjective(objectivePreset);
+  const constraint = getTwoParamConstraint(constraintPreset);
+  return ({ x1, x2 }: { x1: number; x2: number }, id: number): TwoParamTrial => {
+    const constraints = constraint.constraints.map((evaluate) => evaluate(x1, x2));
+    return { id, x1, x2, value: objective.evaluate(x1, x2), constraints, violation: totalViolation(constraints) };
+  };
 }
 
 // Deterministic global grid followed by local refinement for the multimodal reference.

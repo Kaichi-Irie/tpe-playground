@@ -1,10 +1,9 @@
 import { fitTpe, needsFeasibleGood, proposeTpe } from "./model/tpe/engine";
-import { totalViolation } from "./model/tpe/partition";
-import { getTwoParamConstraint, type TwoParamConstraintPreset } from "./twoParamConstraints";
+import type { TwoParamConstraintPreset } from "./twoParamConstraints";
 import { advanceHistory } from "./model/history";
 import { createFieldEvaluator, evaluateFieldGrid2D } from "./model/tpe/visualization";
 import type { DensityMode, ProposalTrace, TpeConfig } from "./model/tpe/types";
-import { getTwoParamObjective, twoParamDefaultSeed, twoParamObservations, twoParamProblemForConstraint, twoParamTrialLimit, type TwoParamObjectivePreset, type TwoParamTrial } from "./twoParamProblem";
+import { createTwoParamTrialEvaluator, getTwoParamObjective, twoParamDefaultSeed, twoParamObservations, twoParamProblemForConstraint, twoParamTrialLimit, type TwoParamObjectivePreset, type TwoParamTrial } from "./twoParamProblem";
 
 export {
   findTwoParamObjectiveMinimum, findTwoParamObjectiveOptimum, getTwoParamObjective, twoParamDefaultSeed,
@@ -49,13 +48,25 @@ export function buildTwoParamView(trials: readonly TwoParamTrial[], mode: Densit
       const values = gridFields?.[i][j];
       return { x1, x2, objective: objective.evaluate(x1, x2), good: values?.["good-density"] ?? 0, bad: values?.["bad-density"] ?? 0, acquisition: values?.["log-ratio"] ?? 0 };
     }));
-    const values = grid.flat();
-    const objectiveMin = Math.min(...values.map((p) => p.objective), ...trials.map((p) => p.value));
-    const objectiveMax = Math.max(...values.map((p) => p.objective), ...trials.map((p) => p.value));
-    const densityMax = Math.max(...values.flatMap((p) => [p.good, p.bad]));
-    const acquisitionMin = Math.min(...values.map((p) => p.acquisition));
-    const acquisitionMax = Math.max(...values.map((p) => p.acquisition));
-    return { grid, scales: { objective: [objectiveMin, objectiveMax], good: [0, densityMax || 1], bad: [0, densityMax || 1], acquisition: [acquisitionMin, acquisitionMax === acquisitionMin ? acquisitionMin + 1 : acquisitionMax] } };
+    let objectiveMin = Infinity, objectiveMax = -Infinity;
+    let acquisitionMin = Infinity, acquisitionMax = -Infinity, densityMax = 0;
+    for (const row of grid) for (const point of row) {
+      objectiveMin = Math.min(objectiveMin, point.objective);
+      objectiveMax = Math.max(objectiveMax, point.objective);
+      densityMax = Math.max(densityMax, point.good, point.bad);
+      acquisitionMin = Math.min(acquisitionMin, point.acquisition);
+      acquisitionMax = Math.max(acquisitionMax, point.acquisition);
+    }
+    for (const { value } of trials) {
+      objectiveMin = Math.min(objectiveMin, value);
+      objectiveMax = Math.max(objectiveMax, value);
+    }
+    return { grid, scales: {
+      objective: [objectiveMin, objectiveMax],
+      good: [0, densityMax || 1],
+      bad: [0, densityMax || 1],
+      acquisition: [acquisitionMin, acquisitionMax === acquisitionMin ? acquisitionMin + 1 : acquisitionMax],
+    } };
   };
   let visualization: ReturnType<typeof buildVisualization> | undefined;
   const getVisualization = () => visualization ??= buildVisualization();
@@ -115,13 +126,9 @@ export function twoParamProposalFromTrace(trace: ProposalTrace): TwoParamProposa
 }
 
 export function moveTwoParamPlayback(state: TwoParamPlayback, next: number, seed = twoParamSettings.seed, mode: DensityMode = "multivariate", settings: TwoParamSearchSettings = {}): TwoParamPlayback {
-  const objective = getTwoParamObjective(settings.objectivePreset);
-  const constraint = getTwoParamConstraint(settings.constraintPreset);
+  const evaluateTrial = createTwoParamTrialEvaluator(settings.objectivePreset, settings.constraintPreset);
   const { trials, proposals } = advanceHistory(state.trials, state.proposals, next, twoParamSettings.count,
     (past) => proposeTwoParamTrial(past, seed, mode, settings),
-    ({ x1, x2 }, id) => {
-      const constraints = constraint.constraints.map((evaluate) => evaluate(x1, x2));
-      return { id, x1, x2, value: objective.evaluate(x1, x2), constraints, violation: totalViolation(constraints) };
-    });
+    evaluateTrial);
   return { trials, proposals };
 }
