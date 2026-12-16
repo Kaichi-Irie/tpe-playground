@@ -1,9 +1,7 @@
 import { alphaGestureHandlers } from "./alphaGesture";
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useEffectEvent, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type ToggleEvent } from "react";
-import katex from "katex";
-import "katex/dist/katex.min.css";
-import { acquisitionPlot, completeInitialInputs, buildExplanation, exampleFor, explanationCandidateLimit, explanationDefaults, explanationGrid, fixedExample, kernelContribution, kernelStackBases, evaluateExplanation, splitAtThreshold, fractionForCount, type ExplanationExample, type ExplanationSettings } from "./explanation";
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { acquisitionPlot, completeInitialInputs, buildExplanation, exampleFor, explanationCandidateLimit, explanationDefaults, explanationGrid, fixedExample, evaluateExplanation, splitAtThreshold, fractionForCount, type ExplanationExample, type ExplanationSettings } from "./explanation";
 import { getObjective, type ObjectivePreset } from "./objectives";
 import "./step-explanation.css";
 import { samplingReducer } from "./labSampling";
@@ -15,58 +13,27 @@ import { LabAudio } from "./labAudio";
 import { computeSplitPreview, didSplitPreviewChange, type SplitPreview } from "./labSplitPreview";
 import { createStrumState, startStrum, stepStrum, endStrum, type StrumDot, type StrumState } from "./labStrum";
 import LabSoundControls from "./LabSoundControls";
-import { densityPriorLabelOffset, labBottomInset, labLayout } from "./labLayout";
+import { clamp, ease, mix, densityPriorLabelOffset, labBottomInset, labLayout } from "./labLayout";
 import { journeyStops, labStageNames, prerequisitesFor, stepperStops } from "./labStages";
 import { labHashForStage } from "./shareSearch";
 import { usePlotSize } from "./usePlotSize";
+import { useLabDensityPlot } from "./useLabDensityPlot";
 import { clearSeenHints, completedTaskGuides, guidePlacement, labHintIds, labHints, loadSeenHints, nextLabGuide, saveSeenHints, taskGuideIds, taskGuides, type LabHintId, type LabTaskGuideId } from "./labHints";
 import LabHintBubble, { labHintElementId } from "./LabHintBubble";
 import LabChooseChallenge from "./LabChooseChallenge";
 import { createPredictionState, describeSettingDelta, getCandidateMetrics, resetPredictions, skipPrediction, startChoosePrediction, submitPrediction } from "./labPrediction";
 import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
-import { createProgressState, reduceProgress } from "./labMissions";
+import { createProgressState, reduceProgress, type LabEvent } from "./labMissions";
 import { LabNewBestBadge, LabProgressHud } from "./LabProgressHud";
-
-export type LabEvent =
-  | { type: "lessonStarted"; preset: ObjectivePreset }
-  | { type: "lessonReset"; preset: ObjectivePreset }
-  | { type: "stageEntered"; stage: number }
-  | { type: "settingsChanged"; patch: Partial<ExplanationSettings> }
-  | { type: "candidateSampled"; index: number; x: number }
-  | { type: "candidatePredicted"; hit: boolean; streak: number }
-  | { type: "trialEvaluated"; trial: Trial };
-
-export interface LabGeometry {
-  width: number;
-  height: number;
-  bottom: number;
-  lane: number;
-  minimumPlotHeight: number;
-  laneTitleOffset: number;
-  curveHeight: number;
-}
+import LabStageFormula, { JourneyMath, weightMath } from "./LabStageFormula";
 
 function clientToPlot(svg: SVGSVGElement | null, clientX: number, clientY: number): { x: number; y: number } | null {
   const matrix = svg?.getScreenCTM();
   return matrix ? new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse()) : null;
 }
 
-const clamp = (v: number) => Math.min(1, Math.max(0, v));
-const mix = (a: number, b: number, t: number) => a + (b - a) * clamp(t);
-const ease = (t: number) => t * t * (3 - 2 * t);
-const goodMath = String.raw`\htmlClass{journey-good}{\ell}`;
-const badMath = String.raw`\htmlClass{journey-bad}{g}`;
-const ratioMath = String.raw`\htmlClass{journey-ratio}{r}`;
-const h = String.raw`\htmlClass{journey-accent}{h}`;
 const compactLabQuery = "(max-width: 800px)";
-const acquisitionFormula = String.raw`${ratioMath}(x)=\frac{${goodMath}(x)}{${badMath}(x)}`;
-const inlineAcquisition = String.raw`${ratioMath}(x)=${goodMath}(x)/${badMath}(x)`;
-const nextFormula = String.raw`x_{\mathrm{next}}=\underset{z_j}{\arg\max}\;${ratioMath}(z_j)`;
-const normalKernel = String.raw`k_i(x;${h})=\mathcal N_{[-5,5]}(x\mid x_i,${h}^2)`;
-const kernelScale = String.raw`\frac{1}{Z_i${h}\sqrt{2\pi}}`;
-export const kernelFormula = String.raw`${normalKernel}=${kernelScale}\exp\!\left(-\frac{(x-x_i)^2}{2${h}^2}\right)`;
-export const kernelFormulaCompact = String.raw`\begin{gathered}${normalKernel}\\=${kernelScale}\,e^{-(x-x_i)^2/(2${h}^2)}\end{gathered}`;
 
 interface PlotBounds {
   left: number;
@@ -77,34 +44,6 @@ interface PlotBounds {
 
 function overlaps(a: PlotBounds, b: PlotBounds) {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-}
-
-export function JourneyMath({ tex, inline = false }: { tex: string; inline?: boolean }) {
-  const html = useMemo(() => katex.renderToString(tex, {
-    displayMode: !inline, throwOnError: true, strict: false,
-    // Only authored class annotations are needed; no links or external resources.
-    trust: (context) => context.command === "\\htmlClass",
-  }), [tex, inline]);
-  return <span className="journey-math" dangerouslySetInnerHTML={{ __html: html }} />;
-}
-
-function LabStageFormula({ stage, tex, fullTex, onToggle }: { stage: number; tex: string; fullTex?: string; onToggle: (event: ToggleEvent<HTMLElement>) => void }) {
-  const popoverId = useId();
-  if (!tex) return null;
-
-  return <div className="journey-formula">
-    <span className="lab-inline-formula"><JourneyMath tex={tex} inline /></span>
-    <button type="button" className="lab-formula-trigger" data-expanded={Boolean(fullTex)}
-      aria-label="Show full formula" popoverTarget={popoverId}>ƒx</button>
-    <aside className="lab-formula-popover" id={popoverId} popover="auto" aria-label="Stage formula" onToggle={onToggle}>
-      <div className="lab-formula-header">
-        <strong>{labStageNames[stage]} formula</strong>
-        <button type="button" aria-label="Close formula" popoverTarget={popoverId} popoverTargetAction="hide">×</button>
-      </div>
-      <JourneyMath tex={fullTex ?? tex} />
-      {stage === 4 && <p>Zᵢ is the Gaussian mass on [−5, 5].</p>}
-    </aside>
-  </div>;
 }
 
 // Keep the canvas mounted. All geometry follows one reversible playhead.
@@ -284,7 +223,7 @@ export default function StepExplanation({
   const [focused, setFocused] = useState<number | null>(null);
   const [inspected, setInspected] = useState<number | null>(null);
   const canvas = usePlotSize();
-  const { width: W, height: H, bottom, lane, minimumPlotHeight, laneTitleOffset, curveHeight: laneCurveHeight }: LabGeometry = labLayout(
+  const { width: W, height: H, bottom, lane, minimumPlotHeight, laneTitleOffset, curveHeight: laneCurveHeight } = labLayout(
     canvas.width, canvas.height, labBottomInset(p, canvas.typeScale), { fitWidth: true, typeScale: canvas.typeScale },
   );
   const left = 40, right = W - 32;
@@ -297,8 +236,8 @@ export default function StepExplanation({
   // Text-coupled geometry (label offsets, pills) follows the fluid chart type size.
   const ui = screenScale * canvas.typeScale;
   const kernelPicking = !intro && stage === 4;
-  const sx = (x: number) => left + (x + 5) / 10 * (right - left);
-  const sy = (y: number) => bottom - y / 8 * (bottom - 35);
+  const sx = useCallback((x: number) => left + (x + 5) / 10 * (right - left), [left, right]);
+  const sy = useCallback((y: number) => bottom - y / 8 * (bottom - 35), [bottom]);
   const animating = Math.abs(p - stage) > 0.001;
   const splitTarget = !intro && ((stage === 1 && initialComplete) || stage === 2);
   const strummable = !intro && !animating && (stage === 4 || stage === 5);
@@ -324,12 +263,10 @@ export default function StepExplanation({
   const visibleDrawn = Math.min(drawn, settings.candidates);
   const activeIndex = inspected !== null && inspected < data.candidates.length ? inspected : acquisitionRevealed ? data.selectedIndex : null;
   const active = activeIndex === null ? null : data.candidates[activeIndex];
-  const densityVisibility = clamp((p - 3) * 8) * (1 - clamp((p - 7) / 0.4));
-  const weighting = clamp((p - 4) / 0.35);
-  const stacking = ease(clamp((p - 4.3) / 0.25));
-  const sumVisibility = clamp((p - 4.55) / 0.1);
-  const priorAddition = ease(clamp((p - 4.65) / 0.35));
-  const stackLift = stacking * (1 - sumVisibility);
+  const { densityScale, densityVisibility, weighting, stacking, sumVisibility, priorAddition, stackLift, lanes } = useLabDensityPlot({
+    data, history, stage, p, sx, placed, allKernels, kernelPicking,
+    height: mix(H * 0.25, laneCurveHeight, scoring),
+  });
   const scoreVisibility = clamp(p - 6);
   const evaluation = clamp(p - 7);
   const revealNewBest = !intro && stage === 8 && evaluation > 0.85 && currentBestY - nextTrial.y > 1e-6;
@@ -338,13 +275,7 @@ export default function StepExplanation({
     playedNewBest.current = nextTrial.id;
     audio.play("newBest");
   }, [audio, nextTrial.id, revealNewBest, visible]);
-  const densityMax = Math.max(0.001, ...data.goodDensity, ...data.badDensity);
-  const kernelMax = useMemo(() => Math.max(...[...data.group.good.kernels, ...data.group.bad.kernels].map((kernel) =>
-    kernelContribution({ ...kernel, mixtureWeight: 1 }, kernel.center.x),
-  )), [data]);
-  const densityScale = mix(H * 0.25, laneCurveHeight, scoring) / mix(kernelMax, densityMax, weighting);
-  const ratioPlot = acquisitionPlot(data.logRatios, data.candidates.map((candidate) => candidate.score));
-  const ratios = ratioPlot.curve;
+  const ratioPlot = useMemo(() => acquisitionPlot(data.logRatios, data.candidates.map((candidate) => candidate.score)), [data]);
   const ratioScale = laneCurveHeight;
   const orderedCandidates = data.candidates.map((candidate, index) => ({ candidate, index }));
   if (stage === 8 || (stage === 7 && acquisitionRevealed)) {
@@ -360,20 +291,13 @@ export default function StepExplanation({
   const queryProgress = querying ? observationProgress(queryingIndex) : 0;
   const objectiveValues = useMemo(() => explanationGrid.map((x) => getObjective(preset).evaluate(x)), [preset]);
   const truthVisibility = (intro ? Number(p >= 1) : Number(initialComplete)) * (1 - project);
-  const kernelProgress = (id: number) => {
-    if (!intro && stage === 4) return allKernels || placed.includes(id) ? 1 : 0;
-    const index = history.findIndex((trial) => trial.id === id);
-    return index < 3 ? clamp((p - 3 - index * 0.22) / 0.22)
-      : clamp((p - 3.66 - (index - 3) / Math.max(1, history.length - 3) * 0.22) / 0.12);
-  };
   const growingKernel = p > 3 && p < 3.66 ? history[Math.min(2, Math.floor((p - 3) / 0.22))]?.id : null;
-  const components = useMemo(() => (["good", "bad"] as const).map((kind) => data.group[kind].kernels.map((kernel) => ({
-    kernel, values: explanationGrid.map((x) => kernelContribution(kernel, x)),
-    unweighted: explanationGrid.map((x) => kernelContribution({ ...kernel, mixtureWeight: 1 }, x)),
-  }))), [data]);
-  const path = (values: readonly number[], base: number, scale: number, center = 0, spread = 1) => values.map((v, i) => `${i ? "L" : "M"}${sx(mix(center, explanationGrid[i], spread)).toFixed(2)},${(base - v * scale).toFixed(2)}`).join(" ");
-  // List every option so the learner can compare them without switching.
-  const weightMath = String.raw`\begin{array}{ll}\text{Uniform}&w_i\propto 1\\[2pt]\text{Recency}&w_i\propto r_i\\[2pt]\text{Improvement}&w_i\propto\max(0,\,y^*-y_i)\end{array}`;
+  const truthPath = useMemo(() => objectiveValues.map((value, i) =>
+    `${i ? "L" : "M"}${sx(explanationGrid[i])},${sy(value)}`,
+  ).join(" "), [objectiveValues, sx, sy]);
+  const ratioPath = useMemo(() => acquisitionRevealed ? ratioPlot.curve.map((value, i) =>
+    `${i ? "L" : "M"}${sx(explanationGrid[i]).toFixed(2)},${(sampleBase - value * (ratioScale * scoreVisibility)).toFixed(2)}`,
+  ).join(" ") : null, [acquisitionRevealed, ratioPlot, sx, sampleBase, ratioScale, scoreVisibility]);
   const messages = [
     "Minimize y = f(x)",
     rounds > 0 ? "New trial added · split again" : initialComplete ? "Tap the grid to split" : "Pick 3 points on x",
@@ -384,28 +308,6 @@ export default function StepExplanation({
     "Roll the dice",
     "Predict the winner",
     "Evaluate & add trial",
-  ];
-  const densityExpansion = (indices: string) => {
-    const sum = String.raw`\sum_{${indices}}`;
-    if (p < 4.3) return String.raw`${sum}\htmlClass{journey-formula-active}{w_i} k_i(x)`;
-    if (p < 4.65) return String.raw`\htmlClass{journey-formula-active}{${sum}w_i k_i(x)}`;
-    return String.raw`${sum}w_i k_i(x)+\htmlClass{journey-prior}{w_0p_0(x)}`;
-  };
-  const fullFormula = stage === 0 ? String.raw`\begin{gathered}\min_x y,\quad y=f(x)\\[4pt]f:\text{ black box}\end{gathered}`
-    : stage === 4 ? kernelFormulaCompact
-    : stage === 5 ? String.raw`\begin{aligned}p(x\mid\mathcal D_{\mathrm{Bad}})&\approx ${badMath}(x)=${densityExpansion(String.raw`i\in\mathrm{Bad}`)}\\[6pt]p(x\mid\mathcal D_{\mathrm{Good}})&\approx ${goodMath}(x)=${densityExpansion(String.raw`i\in\mathrm{Good}`)}\end{aligned}`
-    : stage === 7 ? String.raw`\begin{gathered}${acquisitionFormula}\\[6pt]${nextFormula}\end{gathered}`
-    : undefined;
-  const formulas = [
-    String.raw`\min_x y,\quad y=f(x)`,
-    querying ? String.raw`x_{${querying.id}}=${querying.x.toFixed(1)},\qquad y_{${querying.id}}=f(x_{${querying.id}})${queryProgress > 0.65 ? `=${querying.y.toFixed(1)}` : ""}` : rounds > 0 ? String.raw`\mathcal D\leftarrow\mathcal D\cup\{(x_{\mathrm{next}},y_{\mathrm{next}})\}` : String.raw`y_i=f(x_i),\quad i=1,\ldots,${!intro && !initialComplete ? chosen.length + autoShown : history.length}`,
-    String.raw`\htmlClass{journey-good}{\mathrm{Good}:\ y_i\leq y^*}\quad\htmlClass{journey-bad}{\mathrm{Bad}:\ y_i>y^*}`,
-    "",
-    normalKernel,
-    String.raw`${goodMath}(x),\,${badMath}(x)=${densityExpansion(String.raw`i\in\mathrm{group}`)}`,
-    String.raw`z_1,\ldots,z_M\sim ${goodMath}(x)`,
-    String.raw`${inlineAcquisition},\quad x_{\mathrm{next}}=\arg\max_{z_j}\,${ratioMath}(z_j)`,
-    p < 7.95 || !acquisitionRevealed ? String.raw`y_{\mathrm{next}}=f(x_{\mathrm{next}})` : String.raw`(x_{\mathrm{next}},y_{\mathrm{next}})=(${nextTrial.x.toFixed(1)},${nextTrial.y.toFixed(1)})`,
   ];
 
   const taskPending = !intro && ((stage === 1 && !initialComplete) || (stage === 4 && !allKernels) || (stage === 6 && drawn < settings.candidates));
@@ -914,7 +816,9 @@ export default function StepExplanation({
       <LabObjectivePicker value={preset} onChange={selectPreset} />
       <div className="journey-heading">
         <p className="journey-message">{messages[stage]}</p>
-        <LabStageFormula stage={stage} tex={formulas[stage]} fullTex={fullFormula}
+        <LabStageFormula stage={stage} p={p} querying={querying} queryProgress={queryProgress} rounds={rounds}
+          observationCount={!intro && !initialComplete ? chosen.length + autoShown : history.length}
+          acquisitionRevealed={acquisitionRevealed} nextTrial={nextTrial}
           onToggle={(event) => setFormulaOpen(event.currentTarget.matches(":popover-open"))} />
       </div>
       <LabProgressHud progress={progress} />
@@ -993,7 +897,7 @@ export default function StepExplanation({
         </g>
       </g>
       <g opacity={truthVisibility} aria-hidden={truthVisibility === 0}>
-        <path className="journey-truth" d={objectiveValues.map((value, index) => `${index ? "L" : "M"}${sx(explanationGrid[index])},${sy(value)}`).join(" ")} />
+        <path className="journey-truth" d={truthPath} />
         {stage <= 1 && truthVisibility > 0 && <text className="journey-truth-label" x={right} y="24" textAnchor="end">True y = f(x) · shown for illustration</text>}
       </g>
       <g opacity={clamp(p - 1) * (1 - project) * (1 - evaluation)} aria-hidden={p < 2 || project === 1 || evaluation === 1}>
@@ -1010,14 +914,7 @@ export default function StepExplanation({
           const laneBase = row === 0 ? goodBase : badBase;
           const base = 0;
           const kernelLabels: PlotBounds[] = [];
-          const stackBases = kernelStackBases(components[row], stackLift);
-          const values = row === 0 ? data.goodDensity : data.badDensity;
-          const prior = components[row].find((component) => component.kernel.source.kind === "prior");
-          const priorValues = prior?.values ?? explanationGrid.map(() => 0);
-          const observedSum = values.map((value, index) => value - priorValues[index]);
-          const combined = observedSum.map((value, index) => value + priorValues[index] * priorAddition);
-          const sum = path(combined, base, densityScale);
-          const observedReverse = explanationGrid.map((x, index) => `${sx(x)},${base - observedSum[index] * densityScale}`).reverse().join(" L");
+          const geometry = lanes?.[kind];
           return <g key={kind} data-density-lane={kind} transform={`translate(0, ${laneBase})`}>
             <g className="journey-axis" opacity={(kind === "good" ? project : 1) * (1 - evaluation)} aria-hidden={evaluation === 1 || (kind === "good" && project === 0)}>
               <line data-lane-axis={kind} x1={left} x2={right} y1="0" y2="0" />
@@ -1029,22 +926,9 @@ export default function StepExplanation({
               <text x={left} y={mix(-H * 0.29, (kind === "good" ? lane + laneTitleOffset : laneTitleOffset) - laneBase, scoring)} className={`journey-${kind}`} opacity={project}>{p < 4.5 ? (kind === "good" ? "Good" : "Bad") : kind === "good" ? "ℓ(x)" : "g(x)"}</text>
             </g>
             <g className={`journey-${kind}`} opacity={densityVisibility} aria-hidden={stage < 4 || stage === 8}>
-            {components[row].map(({ kernel, values, unweighted }, i) => {
-              if (kernel.source.kind !== "observation") return null;
-              const id = kernel.source.trialId;
-              const growth = kernelProgress(id);
-              if (growth === 0) return null;
-              const lower = stackBases?.[i];
-              const upper = values.map((value, index) => (lower?.[index] ?? 0) + mix(unweighted[index], value, weighting));
-              const curve = path(upper, base, densityScale * growth, kernel.center.x, growth);
-              const lowerCurve = lower
-                ? explanationGrid.map((x, index) => `${sx(x).toFixed(2)},${(base - lower[index] * densityScale * growth).toFixed(2)}`).reverse().join(" L")
-                : `${sx(5).toFixed(2)},0 L${sx(-5).toFixed(2)},0`;
-              const peak = kernelContribution({ ...kernel, mixtureWeight: mix(1, kernel.mixtureWeight, weighting) }, kernel.center.x);
+            {geometry?.kernels.map(({ kernel, id, growth, curve, area, peakX, peakY }) => {
               const indexLabel = String(id).split("").map((digit) => "₀₁₂₃₄₅₆₇₈₉"[Number(digit)]).join("");
               const labelOpacity = stage <= 5 ? growth * (1 - stacking) : 0;
-              const peakX = sx(kernel.center.x);
-              const peakY = base - peak * densityScale * growth;
               let labelX = peakX;
               let labelY = Math.max(18 * ui - laneBase, peakY - 10 * ui);
               if (labelOpacity > 0) {
@@ -1072,9 +956,9 @@ export default function StepExplanation({
                 }
                 kernelLabels.push(bounds);
               }
-              return <g key={i} className={stage === 4 ? "journey-kernel-reveal" : undefined}>
-                <path d={`${curve} L${lowerCurve} Z`} fill="currentColor" opacity={stackLift * 0.18} />
-                {(stage === 4 || stage === 5) && <path className="journey-kernel-hit" d={`${curve} L${lowerCurve} Z`}
+              return <g key={id} className={stage === 4 ? "journey-kernel-reveal" : undefined}>
+                {stackLift !== 0 && <path d={area} fill="currentColor" opacity={stackLift * 0.18} />}
+                {(stage === 4 || stage === 5) && <path className="journey-kernel-hit" d={area}
                   role="button" tabIndex={0} aria-label={`Play kernel for observation ${id}`}
                   style={{ strokeWidth: 20 * screenScale }}
                   onMouseEnter={() => setFocused(id)} onMouseLeave={() => setFocused(null)}
@@ -1094,14 +978,16 @@ export default function StepExplanation({
                 </text>
               </g>;
             })}
-            <path d={`${sum} L${right},${base} L${left},${base} Z`} className="density-fill" opacity={sumVisibility * 0.1} />
-            <path d={sum} className="density-line" opacity={sumVisibility} />
-            {stage === 5 && <g className="journey-prior-addition" opacity={priorAddition}>
-              <path d={`${sum} L${observedReverse} Z`} className="journey-prior-band" />
-              <path d={path(observedSum, base, densityScale)} className="journey-before-prior" />
-              <path d={path(priorValues, base, densityScale)} className="journey-prior-curve" />
-              <text x={right - 8} y={base + densityPriorLabelOffset * ui} textAnchor="end">+ w₀ p₀(x)</text>
-            </g>}
+            {geometry && <>
+              <path d={`${geometry.sum} L${right},0 L${left},0 Z`} className="density-fill" opacity={sumVisibility * 0.1} />
+              <path d={geometry.sum} className="density-line" opacity={sumVisibility} />
+              {geometry.prior && <g className="journey-prior-addition" opacity={priorAddition}>
+                <path d={geometry.prior.band} className="journey-prior-band" />
+                <path d={geometry.prior.observed} className="journey-before-prior" />
+                <path d={geometry.prior.curve} className="journey-prior-curve" />
+                <text x={right - 8} y={densityPriorLabelOffset * ui} textAnchor="end">+ w₀ p₀(x)</text>
+              </g>}
+            </>}
             {stage === 7 && active && <g className="journey-inspection-probe" opacity={scoreVisibility}>
               <line x1={sx(active.params.x)} x2={sx(active.params.x)} y1={base} y2={base - Math.exp(row === 0 ? active.logL : active.logG) * densityScale} className="journey-probe" />
               <circle cx={sx(active.params.x)} cy={base - Math.exp(row === 0 ? active.logL : active.logG) * densityScale} r="4" fill="currentColor" />
@@ -1113,7 +999,7 @@ export default function StepExplanation({
       <g className="journey-score-axis" opacity={clamp((p - 5) / 0.25)} aria-hidden={stage < 6}>
         <line x1={left} x2={right} y1={sampleBase} y2={sampleBase} />
         <g opacity={1 - evaluation}>
-        {acquisitionRevealed && <path data-ratio-curve="true" d={path(ratios, sampleBase, ratioScale * scoreVisibility)} opacity={scoreVisibility} />}
+        {ratioPath && <path data-ratio-curve="true" d={ratioPath} opacity={scoreVisibility} />}
         {(stage === 6 || acquisitionRevealed) && <text className="journey-acquisition-title" x={left} y={stage === 6 ? sampleBase - 40 : lane * 2 + laneTitleOffset}>{stage === 6 ? `Candidates zⱼ · M = ${settings.candidates}` : ratioPlot.logarithmic ? "Acquisition · log(1 + ℓ/g)" : "Acquisition r(x)"}</text>}
         </g>
         {[-5,-4,-3,-2,-1,0,1,2,3,4,5].map((x) => <g key={x}><line x1={sx(x)} x2={sx(x)} y1={sampleBase} y2={sampleBase + 6} /><text x={sx(x)} y={sampleBase + 23} textAnchor="middle">{x}</text></g>)}

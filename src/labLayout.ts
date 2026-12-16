@@ -1,3 +1,7 @@
+export const clamp = (v: number) => Math.min(1, Math.max(0, v));
+export const mix = (a: number, b: number, t: number) => a + (b - a) * clamp(t);
+export const ease = (t: number) => t * t * (3 - 2 * t);
+
 const minWidth = 900;
 const minHeight = 440;
 
