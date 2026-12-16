@@ -1,5 +1,5 @@
 import type { TwoParamConstraintPreset } from "./twoParamConstraints";
-import { seekPlayback } from "./seekPlayback";
+import { runStagedSeek, seekPlayback, stageLater, stageNow, type StagedMove } from "./seekPlayback";
 import { seekTwoParamPlayback } from "./seekTwoParamPlayback";
 import { seekTwoParamGp } from "./gpSeek";
 import { defaultPlaybackSpeed, type PlaybackSpeed } from "./playbackSpeed";
@@ -133,54 +133,35 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
     return () => window.clearTimeout(timer);
   }, [playing, playbackSpeed, complete, step, sampler, isCmaEs, isGp, compare, unsupported, moveTpe, moveCmaEs, seed, gpSettings, objectivePreset, setInspection]);
 
+  const reportSeekError = (error: unknown) => setInspection(error instanceof Error ? error.message : "Could not complete the seek.");
+
   function moveRuns(next: number, ids: readonly CompareSamplerId[], onComplete?: () => void, resetCmaEs = false) {
-    const immediate: (() => void)[] = [];
-    const seeks: ((signal: AbortSignal) => Promise<(() => void) | null>)[] = [];
-    function queue<State extends { trials: readonly TwoParamTrial[] }>(state: State, set: (result: State) => void,
+    const moves: StagedMove[] = [];
+    function stage<State extends { trials: readonly TwoParamTrial[] }>(state: State, set: (result: State) => void,
       move: (state: State, target: number) => State, seek: (signal: AbortSignal) => Promise<State | null>) {
-      if (next <= state.trials.length + 1) immediate.push(() => set(move(state, next)));
-      else seeks.push(async (signal) => {
-        const result = await seek(signal);
-        return result === null ? null : () => set(result);
-      });
+      moves.push(next <= state.trials.length + 1 ? stageNow(() => move(state, next), set) : stageLater(seek, set));
     }
-    if (ids.includes("tpe")) queue(playback, setPlayback, moveTpe,
+    if (ids.includes("tpe")) stage(playback, setPlayback, moveTpe,
       (signal) => seekTwoParamPlayback(playback, next, seed, mode, searchSettings, signal));
-    if (ids.includes("gp")) queue(gpPlayback, setGpPlayback,
+    if (ids.includes("gp")) stage(gpPlayback, setGpPlayback,
       (current, target) => moveTwoParamGpPlayback(current, target, seed, gpSettings, objectivePreset, gpPreview.current),
       // GP catch-up runs in a worker so cancellation can terminate an in-flight proposal.
       (signal) => seekTwoParamGp({ state: gpPlayback, target: next, seed, settings: gpSettings, objectivePreset }, signal));
     if (ids.includes("cmaes")) {
       const from = resetCmaEs ? emptyTwoParamCmaEsPlayback() : cmaEsPlayback;
-      queue(from, setCmaEsPlayback, moveCmaEs,
+      stage(from, setCmaEsPlayback, moveCmaEs,
         (signal) => seekPlayback(from, (state) => state.trials.length, next, twoParamSettings.count, moveCmaEs, signal));
     }
-    const commit = () => {
-      immediate.forEach((publish) => publish());
-      onComplete?.();
-    };
-    if (!seeks.length) {
-      commit();
-      return;
-    }
-
-    setPlaying(false);
-    const controller = new AbortController();
-    seekController.current = controller;
-    setSeekTarget(next);
-    void Promise.all(seeks.map((seek) => seek(controller.signal))).then((results) => {
-      if (controller.signal.aborted || results.some((publish) => publish === null)) return;
-      results.forEach((publish) => publish?.());
-      commit();
-    }).catch((error: unknown) => {
-      if (!controller.signal.aborted) {
-        controller.abort();
-        setInspection(error instanceof Error ? error.message : "Could not complete the seek.");
-      }
-    }).finally(() => {
-      if (seekController.current !== controller) return;
-      seekController.current = null;
-      setSeekTarget(null);
+    void runStagedSeek({
+      controller: seekController,
+      moves,
+      onStart: () => {
+        setPlaying(false);
+        setSeekTarget(next);
+      },
+      onPublish: onComplete,
+      onError: reportSeekError,
+      onFinish: () => setSeekTarget(null),
     });
   }
 
@@ -220,31 +201,25 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
     }
     const empty = emptyTwoParamCmaEsPlayback();
     const move = (state: typeof empty, target: number) => moveTwoParamCmaEsPlayback(state, target, seed, next, objectivePreset);
-    if (step <= 8) {
-      setCmaEsPlayback(move(empty, step));
+    const publish = (result: typeof empty) => {
+      setCmaEsPlayback(result);
       setCmaEsSettings(next);
-      return;
-    }
-    setCmaEsDraft(next);
-    const controller = new AbortController();
-    seekController.current = controller;
-    setSeekTarget(step);
-    void seekPlayback(empty, (state) => state.trials.length, step, twoParamSettings.count, move, controller.signal)
-      .then((result) => {
-        if (controller.signal.aborted || result === null) return;
-        setCmaEsPlayback(result);
-        setCmaEsSettings(next);
+    };
+    void runStagedSeek({
+      controller: seekController,
+      moves: [step <= 8 ? stageNow(() => move(empty, step), publish)
+        : stageLater((signal) => seekPlayback(empty, (state) => state.trials.length, step, twoParamSettings.count, move, signal), publish)],
+      onStart: () => {
+        setCmaEsDraft(next);
+        setSeekTarget(step);
+      },
+      onPublish: () => setCmaEsDraft(null),
+      onError: (error) => {
         setCmaEsDraft(null);
-      }).catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setCmaEsDraft(null);
-          setInspection(error instanceof Error ? error.message : "Could not complete the seek.");
-        }
-      }).finally(() => {
-        if (seekController.current !== controller) return;
-        seekController.current = null;
-        setSeekTarget(null);
-      });
+        reportSeekError(error);
+      },
+      onFinish: () => setSeekTarget(null),
+    });
   }
 
   function editGpSettings(next: GpSettings) {

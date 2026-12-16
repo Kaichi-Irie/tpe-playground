@@ -15,6 +15,7 @@ import { CmaEsSettingsPanel } from "./CmaEsSettingsPanel";
 import { emptyTwoParamCmaEsPlayback, moveTwoParamCmaEsPlayback } from "./twoParamCmaEs";
 import { compareOptionsForPage, getCompareSampler, type CompareSamplerId } from "./samplers";
 import * as playback from "./playback";
+import * as twoParamGp from "./twoParamGp";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { createShareUrl, readPlay2DSharedSearch, readPlay3DSharedSearch, readRoute, type ShareExperiment } from "./shareSearch";
 import { defaults, prior, searchDefaults, trialLimit } from "./oneParamTpe";
@@ -291,6 +292,35 @@ describe("Compare in Play", () => {
       }
     });
 
+    it("publishes nothing when the short TPE move fails after GP is ready, then retries", async () => {
+      vi.useFakeTimers();
+      const move = vi.spyOn(playback, "movePlayback");
+      try {
+        const render = play2D();
+        propsOf(render(), ProgressComparison).onCompareChange?.(["gp", "random"]);
+        const before = snapshot(render);
+        FakeGpSeekWorker.hold = true;
+        propsOf(render(), PlaybackControls).onMove(5);
+        expect(snapshot(render)).toMatchObject({ step: 0, targetStep: 5 });
+        // TPE stays immediate, but runs only after the GP result is ready.
+        move.mockImplementationOnce(() => { throw new Error("TPE failed"); });
+        lastGpWorker().reply();
+        await vi.runAllTimersAsync();
+        expect(move).toHaveBeenCalledTimes(1);
+        expect(renderToStaticMarkup(render())).toContain("Could not finish moving");
+        expect(snapshot(render)).toEqual(before);
+
+        FakeGpSeekWorker.hold = false;
+        propsOf(render(), PlaybackControls).onMove(5);
+        await vi.runAllTimersAsync();
+        expect(renderToStaticMarkup(render())).not.toContain("Could not finish moving");
+        expect(snapshot(render)).toEqual({ ...stepped(5, ["gp", "random"]), targetStep: null });
+      } finally {
+        move.mockRestore();
+        vi.useRealTimers();
+      }
+    });
+
     it("keeps the previous trial and compared histories when cancelled or edited", async () => {
       const render = play2D();
       propsOf(render(), ProgressComparison).onCompareChange?.(["gp", "random"]);
@@ -514,6 +544,49 @@ describe("Compare in Play", () => {
       late({ data: respondToGpSeek(worker.request!) } as MessageEvent<GpSeekResponse>);
       await new Promise((resolve) => setTimeout(resolve, 30));
       expect(history(render)).toEqual(before);
+    });
+
+    it("publishes nothing when the immediate GP move fails after CMA-ES is ready, then retries", async () => {
+      vi.useFakeTimers();
+      const original = twoParamGp.moveTwoParamGpPlayback;
+      let failures = 0;
+      const move = vi.spyOn(twoParamGp, "moveTwoParamGpPlayback").mockImplementation((state, target, ...rest) => {
+        if (state.trials.length === 4 && target === 5 && failures++ === 0) throw new Error("GP failed");
+        return original(state, target, ...rest);
+      });
+      try {
+        const performance = (render: ReturnType<typeof play3D>) => propsOf(render(), Play3DPerformance);
+        const render = withGp();
+        propsOf(render(), PlaybackControls).onMove(4);
+        await vi.runAllTimersAsync();
+        // Hide the GP history at step 4 while TPE moves on, so GP is one step behind.
+        performance(render).onCompareChange?.(["random"]);
+        propsOf(render(), PlaybackControls).onMove(5);
+        expect(history(render)).toMatchObject({ step: 5, targetStep: null });
+
+        performance(render).onCompareChange?.(["cmaes", "gp", "random"]);
+        expect(history(render).targetStep).toBe(5);
+        expect(failures).toBe(0);
+        await vi.runAllTimersAsync();
+        expect(failures).toBe(1);
+        expect(inspection(render)).toBe("GP failed");
+        expect(performance(render).compare).toEqual(["random"]);
+        expect(history(render)).toMatchObject({ step: 5, targetStep: null });
+
+        performance(render).onCompareChange?.(["cmaes", "gp", "random"]);
+        // CMA-ES was not published by the failed attempt, so it must seek again.
+        expect(history(render).targetStep).toBe(5);
+        await vi.runAllTimersAsync();
+        const stepped = withGp();
+        propsOf(stepped(), Play3DPerformance).onCompareChange?.(["cmaes", "gp", "random"]);
+        for (let step = 1; step <= 5; step++) propsOf(stepped(), PlaybackControls).onMove(step);
+        expect(performance(render).compare).toEqual(["cmaes", "gp", "random"]);
+        expect(performance(render).comparedTrials).toEqual(performance(stepped).comparedTrials);
+        expect(history(render)).toMatchObject({ step: 5, targetStep: null });
+      } finally {
+        move.mockRestore();
+        vi.useRealTimers();
+      }
     });
 
     it("reports a GP worker error without publishing any history", async () => {

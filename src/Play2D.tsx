@@ -24,7 +24,7 @@ import type { GpSettings } from "./gpSettings";
 import { prepareOneParamGpView, emptyOneParamGpPlayback, keepOneParamGpObservations, moveOneParamGpPlayback, proposeOneParamGp } from "./oneParamGp";
 import { samplersForPage, type CompareSamplerId, type SamplerId } from "./samplers";
 import { usePlayOverlays } from "./usePlayOverlays";
-import { seekPlayback } from "./seekPlayback";
+import { runStagedSeek, seekPlayback, stageLater, stageNow, type StagedMove } from "./seekPlayback";
 import { seekOneParamGp } from "./gpSeek";
 
 const grid = Array.from({ length: 501 }, (_, i) => domain[0] + i / 50);
@@ -175,42 +175,24 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
   // Move every requested history to `next` and publish them together. Short moves stay
   // synchronous; longer ones yield between chunks and publish nothing if superseded.
   const moveRuns = useCallback((next: number, ids: readonly CompareSamplerId[], onComplete?: () => void) => {
-    const tpe = ids.includes("tpe"), gp = ids.includes("gp");
-    const seekTpe = tpe && next > playback.step + immediateTpeSteps;
-    const seekGp = gp && next > gpPlayback.step + 1;
-    const publish = (tpeResult?: typeof playback, gpResult?: typeof gpPlayback) => {
-      // Finish all synchronous work before publishing either history.
-      const nextTpe = tpeResult ?? (tpe ? moveTpe(playback, next) : undefined);
-      const nextGp = gpResult ?? (gp ? advanceGp(gpPlayback, next) : undefined);
-      if (nextTpe) setPlayback(nextTpe);
-      if (nextGp) setGpPlayback(nextGp);
-      onComplete?.();
-    };
-    if (!seekTpe && !seekGp) {
-      try { publish(); } catch { setSeekError(true); }
-      return;
-    }
-
-    setPlaying(false);
-    const controller = new AbortController();
-    seekController.current = controller;
-    setSeekTarget(next);
-    const { signal } = controller;
-    void Promise.all([
-      seekTpe ? seekPlayback(playback, (state) => state.step, next, trialLimit, moveTpe, signal) : undefined,
+    const moves: StagedMove[] = [];
+    if (ids.includes("tpe")) moves.push(next > playback.step + immediateTpeSteps
+      ? stageLater((signal) => seekPlayback(playback, (state) => state.step, next, trialLimit, moveTpe, signal), setPlayback)
+      : stageNow(() => moveTpe(playback, next), setPlayback));
+    if (ids.includes("gp")) moves.push(next > gpPlayback.step + 1
       // GP catch-up runs in a worker so cancellation can terminate an in-flight proposal.
-      seekGp ? seekOneParamGp({ state: gpPlayback, target: next, seed, settings: gpSettings, objectivePreset }, signal) : undefined,
-    ]).then(([tpeResult, gpResult]) => {
-      if (signal.aborted || tpeResult === null || gpResult === null) return;
-      publish(tpeResult, gpResult);
-    }).catch(() => {
-      if (controller.signal.aborted) return;
-      controller.abort();
-      setSeekError(true);
-    }).finally(() => {
-      if (seekController.current !== controller) return;
-      seekController.current = null;
-      setSeekTarget(null);
+      ? stageLater((signal) => seekOneParamGp({ state: gpPlayback, target: next, seed, settings: gpSettings, objectivePreset }, signal), setGpPlayback)
+      : stageNow(() => advanceGp(gpPlayback, next), setGpPlayback));
+    void runStagedSeek({
+      controller: seekController,
+      moves,
+      onStart: () => {
+        setPlaying(false);
+        setSeekTarget(next);
+      },
+      onPublish: onComplete,
+      onError: () => setSeekError(true),
+      onFinish: () => setSeekTarget(null),
     });
   }, [playback, gpPlayback, moveTpe, advanceGp, seed, gpSettings, objectivePreset]);
 
