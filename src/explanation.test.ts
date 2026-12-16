@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acquisitionPlot, completeInitialInputs, buildExplanation, exampleFor, explanationDefaults, explanationGrid, fixedExample, kernelContribution, splitAtThreshold } from "./explanation";
+import { acquisitionPlot, completeInitialInputs, buildExplanation, exampleFor, explanationDefaults, explanationGrid, fixedExample, kernelContribution, kernelStackBases, splitAtThreshold } from "./explanation";
 import { getObjective } from "./objectives";
 
 describe("interactive explanation", () => {
@@ -62,7 +62,7 @@ describe("interactive explanation", () => {
 it("evaluates the chosen candidate and makes it usable in the next decision", async () => {
   const { evaluateExplanation } = await import("./explanation");
   const before = buildExplanation(fixedExample, explanationDefaults);
-  const observation = evaluateExplanation(fixedExample, explanationDefaults);
+  const observation = evaluateExplanation(fixedExample, before);
   expect(observation.x).toBe(before.candidates[before.selectedIndex].params.x);
   expect(Number.isFinite(observation.y)).toBe(true);
   expect(observation.id).toBe(11);
@@ -130,5 +130,23 @@ it("snaps taps to the same boundary used by improvement weights", () => {
     const split = splitAtThreshold(fixedExample.trials, y);
     const model = buildExplanation(fixedExample, { ...explanationDefaults, gamma: split.gamma, weights: "ei" });
     expect(split.threshold).toBe(model.partition.threshold);
+  }
+});
+
+it.each([0, 0.375, 1])("matches direct observation sums at stack lift %s", (lift) => {
+  const data = buildExplanation(fixedExample, { ...explanationDefaults, weights: "recency", seed: 42 });
+  for (const kind of ["good", "bad"] as const) {
+    // Put the prior first so an accidental contribution changes every following base.
+    const components = [...data.group[kind].kernels].reverse().map((kernel) => ({
+      kernel, values: explanationGrid.map((x) => kernelContribution(kernel, x)),
+    }));
+    const bases = kernelStackBases(components, lift);
+    if (lift === 0) expect(bases).toBeNull();
+    components.forEach(({ kernel }, i) => {
+      if (kernel.source.kind === "prior") return;
+      const expected = explanationGrid.map((_, j) => components.slice(0, i).reduce((total, component) =>
+        total + (component.kernel.source.kind === "prior" ? 0 : component.values[j]), 0) * lift);
+      expect(bases?.[i] ?? explanationGrid.map(() => 0)).toEqual(expected);
+    });
   }
 });
