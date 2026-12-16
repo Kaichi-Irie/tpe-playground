@@ -182,16 +182,11 @@ export default function StepExplanation({
   const presetExample = useMemo(() => preset === example.objectivePreset ? example : exampleFor(preset), [example, preset]);
   const [audio] = useState(() => new LabAudio());
   // The Lab stays mounted on other tabs; release the audio thread until it is shown again.
-  useEffect(() => {
-    if (visible) audio.resume();
-    else audio.suspend();
-  }, [visible, audio]);
+  useEffect(() => audio.observeVisibility(visible), [visible, audio]);
   useEffect(() => {
     const stop = () => audio.stop();
-    document.addEventListener("visibilitychange", stop);
     window.addEventListener("hashchange", stop);
     return () => {
-      document.removeEventListener("visibilitychange", stop);
       window.removeEventListener("hashchange", stop);
       audio.dispose();
     };
