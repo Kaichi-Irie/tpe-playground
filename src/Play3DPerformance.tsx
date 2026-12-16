@@ -1,5 +1,6 @@
 import { randomTwoParamTrials } from "./randomBaseline";
-import { memo, useMemo } from "react";
+import { seekTwoParamPlayback } from "./seekTwoParamPlayback";
+import { memo, useMemo, useState, useEffect } from "react";
 import type { GpSettings } from "./gpSettings";
 import type { TwoParamGpProposal } from "./twoParamGp";
 import type { TwoParamConstraintPreset } from "./twoParamConstraints";
@@ -8,9 +9,45 @@ import { ComparisonPanel, type ComparedTrials } from "./ProgressComparison";
 import { PanelClose } from "./PanelClose";
 import { getSampler, type SamplerId, type CompareSamplerId } from "./samplers";
 import type { TwoParamCmaEsProposal, TwoParamCmaEsSettings } from "./twoParamCmaEs";
-import { twoParamDefaultModelSettings, emptyTwoParamPlayback, findTwoParamObjectiveMinimum, moveTwoParamPlayback, twoParamSettings, type DensityMode, type TwoParamModelSettings, type TwoParamObjectivePreset, type TwoParamPlayback, type TwoParamTrial } from "./twoParamTpe";
+import { twoParamDefaultModelSettings, emptyTwoParamPlayback, findTwoParamObjectiveMinimum, moveTwoParamPlayback, twoParamSettings, type DensityMode, type TwoParamModelSettings, type TwoParamObjectivePreset, type TwoParamSearchSettings, type TwoParamPlayback, type TwoParamTrial } from "./twoParamTpe";
 
 const asMetricTrials = (values: readonly TwoParamTrial[]) => values.map((trial) => ({ id: trial.id, x: trial.x1, y: trial.value, feasible: trial.violation === 0 }));
+
+interface FillingRun {
+  seed: number;
+  mode: DensityMode;
+  settings: TwoParamSearchSettings;
+}
+
+// Prefixes belong to one immutable set of comparison inputs. A shortened
+// history can immediately reuse the same prefix without running the sampler.
+export function useFillingComparison(run: FillingRun | null, step: number) {
+  const [saved, save] = useState(() => ({ run, playback: emptyTwoParamPlayback(), failedAt: -1 }));
+  const prefix = saved.run === run ? saved.playback : emptyTwoParamPlayback();
+  const missing = step - prefix.trials.length;
+  // Keep startup-sized jumps immediate. Commit longer catch-up in bounded
+  // prefixes so autoplay can extend the target without restarting the seek.
+  const pending = run !== null && missing > 12;
+  const target = Math.min(step, prefix.trials.length + 32);
+  const failed = saved.run === run && saved.failedAt === target && pending;
+  const playback = run && missing > 0 && !pending
+    ? moveTwoParamPlayback(prefix, step, run.seed, run.mode, run.settings)
+    : prefix;
+  if (saved.run !== run || playback !== saved.playback) save({ run, playback, failedAt: -1 });
+
+  useEffect(() => {
+    if (!run || !pending || failed) return;
+    const controller = new AbortController();
+    void seekTwoParamPlayback(prefix, target, run.seed, run.mode, run.settings, controller.signal)
+      .then((result) => {
+        if (result && !controller.signal.aborted) save({ run, playback: result, failedAt: -1 });
+      }).catch(() => {
+        if (!controller.signal.aborted) save({ run, playback: prefix, failedAt: target });
+      });
+    return () => controller.abort();
+  }, [run, pending, prefix, target, failed]);
+  return { trials: run ? playback.trials.slice(0, step) : null, failed };
+}
 
 export const Play3DPerformance = memo(function Play3DPerformance({ trials, proposals, seed, objectivePreset, constraintPreset = "none", mode = "multivariate", settings = twoParamDefaultModelSettings, sampler = "tpe", gpSettings, comparedTrials, compare, onCompareChange, onFocusSampler, onSeek }: {
   onFocusSampler?: (id: SamplerId) => void;
@@ -37,17 +74,20 @@ export const Play3DPerformance = memo(function Play3DPerformance({ trials, propo
     : asMetricTrials(randomTwoParamTrials(seed, objectivePreset, constraintPreset)),
   [unsupported, showRandom, seed, objectivePreset, constraintPreset]);
   const { bandwidth, bandwidthRule = "constant", gamma, weights, priorWeight, startupTrials, candidates, infeasibleFilling: filling = true } = settings;
-  const flippedTrials = useMemo(() => constraintPreset === "none" || unsupported ? null : asMetricTrials(moveTwoParamPlayback(emptyTwoParamPlayback(), twoParamSettings.count, seed, mode, {
-    bandwidth, bandwidthRule, gamma, weights, priorWeight, startupTrials, candidates, objectivePreset, constraintPreset, infeasibleFilling: !filling,
-  }).trials), [unsupported, seed, mode, bandwidth, bandwidthRule, gamma, weights, priorWeight, startupTrials, candidates, objectivePreset, constraintPreset, filling]);
+  const alternate = useMemo(() => constraintPreset === "none" || unsupported ? null : {
+    seed, mode, settings: {
+      bandwidth, bandwidthRule, gamma, weights, priorWeight, startupTrials, candidates, objectivePreset, constraintPreset, infeasibleFilling: !filling,
+    },
+  }, [unsupported, seed, mode, bandwidth, bandwidthRule, gamma, weights, priorWeight, startupTrials, candidates, objectivePreset, constraintPreset, filling]);
+  const { trials: flippedTrials, failed } = useFillingComparison(alternate, trials.length);
   if (unsupported) return <section className="workspace comparison" aria-label="Search performance">
     <div className="section-heading"><h2>Performance</h2><PanelClose label="performance panel" /></div>
     <p>{samplerDef.label} does not support constraints. Remove the constraint to compare {samplerDef.label} with Random.</p>
   </section>;
   const currentTrials = asMetricTrials(trials);
   const constrained = flippedTrials ? {
-    flippedLabel: filling ? "Filling off" : "Filling on",
-    flippedTrials,
+    flippedLabel: `Filling ${filling ? "off" : "on"}${failed ? " (unavailable)" : ""}`,
+    flippedTrials: asMetricTrials(flippedTrials),
   } : undefined;
   const currentLabel = sampler === "cmaes" ? samplerDef.label
     : sampler === "gp" ? (gpSettings && gpSettings.startupTrials >= twoParamSettings.count ? "Random only" : "GP")
