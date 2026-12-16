@@ -14,7 +14,7 @@ import { prepareTwoParamGpView, proposeTwoParamGp } from "./twoParamGp";
 import { CmaEsSettingsPanel } from "./CmaEsSettingsPanel";
 import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
-import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { buildTwoParamView, twoParamDefaultModelSettings, getTwoParamObjective, twoParamObjectivePresets, proposeTwoParamTrial, twoParamProposalFromTrace, twoParamSettings, type DensityMode, type TwoParamObjectivePreset, type TwoParamModelSettings } from "./twoParamTpe";
 import { getSampler, samplersForPage } from "./samplers";
 import { buildTwoParamCmaEsView, type TwoParamSampler } from "./twoParamCmaEs";
@@ -126,13 +126,19 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
       ? twoParamProposalFromTrace(model.fitted.propose(seed))
       : proposeTwoParamTrial(trials, seed, sceneMode, sceneSettings);
   }, [trials, sceneSettings, sceneMode, model, seed]);
+  const gpProposal = useMemo(() => gpModel && trials.length < twoParamSettings.count
+    ? proposeTwoParamGp(trials, seed, sceneGp, gpModel.fitted) : undefined, [gpModel, trials, seed, sceneGp]);
+  const { gpPreview } = search;
+  useLayoutEffect(() => {
+    gpPreview.current = gpProposal && { trials, objectivePreset, proposal: gpProposal };
+  }, [gpPreview, gpProposal, trials, objectivePreset]);
   const nextPoint = useMemo(() => {
     if (trials.length === twoParamSettings.count) return null;
-    if (gpModel) return proposeTwoParamGp(trials, seed, sceneGp, gpModel.fitted);
+    if (gpProposal) return gpProposal;
     if (!cmaEsModel) return proposal;
     const { x1, x2 } = cmaEsModel.fitted.propose(seed).selected;
     return { x1, x2 };
-  }, [trials, gpModel, sceneGp, cmaEsModel, proposal, seed]);
+  }, [trials, gpProposal, cmaEsModel, proposal, seed]);
 
   const [gpVisible, setGpVisible] = useState({ objective: true, mean: true, uncertainty: true, observations: true, acquisition: false });
   const [visible, setVisible] = useState<Record<Layer, boolean>>({ objective: true, good: true, bad: true, observations: true, candidates: true, acquisition: false });
