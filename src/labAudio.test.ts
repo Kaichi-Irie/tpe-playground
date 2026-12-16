@@ -130,6 +130,142 @@ it("does not enable after disposal during a pending resume", async () => {
   expect(await ready).toBe(false);
   expect(context.close).toHaveBeenCalledOnce();
 });
+it("does not play while explicit enable is pending or after it is muted", async () => {
+  const { audio, context } = setup();
+  let finish!: () => void;
+  context.resume.mockImplementation(() => new Promise<void>((resolve) => {
+    finish = () => { context.state = "running"; resolve(); };
+  }));
+  const ready = audio.enable();
+  audio.play("kernel");
+  audio.disable();
+  finish();
+  expect(await ready).toBe(false);
+  audio.play("kernel");
+  expect(context.createBufferSource).not.toHaveBeenCalled();
+  expect(context.state).toBe("suspended");
+});
+
+it("follows document visibility only while Lab is active and detaches the old output", async () => {
+  const { audio, context } = setup();
+  const page = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal("document", page);
+  const leave = audio.observeVisibility(true);
+  await audio.enable();
+  const output = context.createGain.mock.results[0].value;
+  audio.play("kernel");
+  page.hidden = true;
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(output.disconnect).toHaveBeenCalledOnce();
+  await Promise.resolve();
+  expect(context.state).toBe("suspended");
+  page.hidden = false;
+  page.dispatchEvent(new Event("visibilitychange"));
+  await Promise.resolve();
+  expect(context.state).toBe("running");
+  expect(output.connect).toHaveBeenCalledOnce();
+  expect(context.createBufferSource).toHaveBeenCalledOnce();
+  audio.play("kernel");
+  expect(context.createBufferSource).toHaveBeenCalledTimes(2);
+  leave();
+  const cleanup = audio.observeVisibility(false);
+  await Promise.resolve();
+  page.dispatchEvent(new Event("visibilitychange"));
+  expect(context.state).toBe("suspended");
+  cleanup();
+});
+
+it("reconciles a delayed suspend after returning without replaying a cue", async () => {
+  const { audio, context } = setup();
+  await audio.enable();
+  let finish!: () => void;
+  context.suspend.mockImplementation(() => new Promise<void>((resolve) => {
+    finish = () => { context.state = "suspended"; resolve(); };
+  }));
+  context.resume.mockClear();
+  audio.suspend();
+  audio.resume();
+  finish();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(context.resume).toHaveBeenCalledOnce();
+  expect(context.createBufferSource).not.toHaveBeenCalled();
+  audio.play("kernel");
+  expect(context.createBufferSource).toHaveBeenCalledOnce();
+});
+
+it.each(["mute", "dispose"] as const)("does not resume after %s during a delayed suspend", async (action) => {
+  const { audio, context } = setup();
+  await audio.enable();
+  let finish!: () => void;
+  context.suspend.mockImplementation(() => new Promise<void>((resolve) => {
+    finish = () => { context.state = "suspended"; resolve(); };
+  }));
+  context.resume.mockClear();
+  audio.suspend();
+  audio.resume();
+  if (action === "mute") audio.disable();
+  else audio.dispose();
+  finish();
+  await Promise.resolve();
+  audio.play("kernel");
+  expect(context.resume).not.toHaveBeenCalled();
+  expect(context.createBufferSource).not.toHaveBeenCalled();
+});
+
+it("does not retry a rejected automatic resume", async () => {
+  const { audio, context } = setup();
+  await audio.enable();
+  audio.suspend();
+  await Promise.resolve();
+  context.resume.mockRejectedValueOnce(new Error("Playback blocked"));
+  context.resume.mockClear();
+  audio.resume();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(context.resume).toHaveBeenCalledOnce();
+  expect(context.state).toBe("suspended");
+});
+
+it.each(["mute", "dispose"] as const)("stays silent after %s during a delayed resume", async (action) => {
+  const { audio, context } = setup();
+  await audio.enable();
+  audio.suspend();
+  await Promise.resolve();
+  let finish!: () => void;
+  context.resume.mockImplementation(() => new Promise<void>((resolve) => {
+    finish = () => { context.state = "running"; resolve(); };
+  }));
+  audio.resume();
+  if (action === "mute") audio.disable();
+  else audio.dispose();
+  finish();
+  await Promise.resolve();
+  await Promise.resolve();
+  audio.play("kernel");
+  expect(context.createBufferSource).not.toHaveBeenCalled();
+  if (action === "mute") expect(context.state).toBe("suspended");
+  else expect(context.close).toHaveBeenCalledOnce();
+});
+
+it("keeps a delayed resume silent if the Lab becomes hidden again", async () => {
+  const { audio, context } = setup();
+  await audio.enable();
+  audio.suspend();
+  await Promise.resolve();
+  let finish!: () => void;
+  context.resume.mockImplementation(() => new Promise<void>((resolve) => {
+    finish = () => { context.state = "running"; resolve(); };
+  }));
+  audio.resume();
+  audio.suspend();
+  finish();
+  await Promise.resolve();
+  await Promise.resolve();
+  audio.play("kernel");
+  expect(context.state).toBe("suspended");
+  expect(context.createBufferSource).not.toHaveBeenCalled();
+});
 it("suspends while hidden and resumes only when sound is on", async () => {
   const { audio, context, voices } = setup();
   await audio.enable(); audio.play("sample");

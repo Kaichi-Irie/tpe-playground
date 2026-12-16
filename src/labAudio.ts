@@ -23,14 +23,14 @@ export class LabAudio {
     clearTimeout(this.splitTimer);
     this.splitTimer = undefined;
     const context = this.context;
-    if (!this.enabled || !context || context.state !== "running" || document.hidden) return;
+    if (!this.enabled || !this.visible || !context || context.state !== "running" || document.hidden) return;
     const continuing = context.currentTime - this.lastSplitInputTime < 0.35;
     this.lastSplitInputTime = context.currentTime;
     if (goodCount === this.lastSplitCount && continuing) return;
     const direction = Math.sign(goodCount - previousCount) as SplitDirection;
     const play = () => {
       this.splitTimer = undefined;
-      if (!this.enabled || context.state !== "running" || document.hidden) return;
+      if (!this.enabled || !this.visible || context.state !== "running" || document.hidden) return;
       this.playSplit(goodCount, direction);
       this.lastSplitTime = context.currentTime;
     };
@@ -69,6 +69,9 @@ export class LabAudio {
 
   private buffers = new Map<string, AudioBuffer>();
   private generation = 0;
+  private visible = true;
+  private pendingSuspend: AudioContext | undefined;
+  private pendingResume: AudioContext | undefined;
   private lastPlayed = -Infinity;
   private lastBandwidthKey: string | undefined;
   private lastCueTimes: Partial<Record<LabCue, number>> = {};
@@ -77,26 +80,31 @@ export class LabAudio {
     const generation = ++this.generation;
     try {
       this.context ??= new AudioContext();
-      if (!this.output) {
-        this.output = this.context.createGain();
-        this.output.connect(this.context.destination);
-      }
       const context = this.context;
       await context.resume();
-      if (generation !== this.generation || this.context.state !== "running") return false;
+      if (this.context !== context) return false;
+      if (generation !== this.generation) {
+        this.reconcile();
+        return false;
+      }
+      if (context.state !== "running" && this.visible && !document.hidden && !this.pendingSuspend) return false;
       this.enabled = true;
-      this.updateOutput();
+      this.reconcile();
       return true;
     } catch {
+      if (generation === this.generation) this.enabled = false;
       return false;
     }
   }
 
-  private updateOutput() {
-    if (this.context && this.output) {
-      // Audible feedback with headroom for overlapping notes and device volume control.
-      this.output.gain.setTargetAtTime(this.enabled ? 0.18 : 0, this.context.currentTime, 0.01);
-    }
+  observeVisibility(visible: boolean) {
+    const sync = () => {
+      if (visible && !document.hidden) this.resume();
+      else this.suspend();
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
   }
 
   stop() {
@@ -120,25 +128,56 @@ export class LabAudio {
 
   // Release the audio thread while the Lab is hidden; keep the user's sound choice.
   suspend() {
+    this.visible = false;
     this.stop();
-    if (this.context?.state === "running") void this.context.suspend().catch(() => {});
+    this.reconcile();
   }
 
   resume() {
-    if (this.enabled && this.context?.state === "suspended") void this.context.resume().catch(() => {});
+    this.visible = true;
+    this.reconcile();
+  }
+
+  private reconcile() {
+    const context = this.context;
+    if (!context) return;
+    const shouldRun = this.enabled && this.visible && !document.hidden;
+    // Suspended audio time also freezes fades. Disconnect old voices so their
+    // tails cannot sound when the next visible session resumes.
+    if (!shouldRun && this.output) {
+      this.output.disconnect();
+      this.output = undefined;
+    } else if (shouldRun && !this.output) {
+      this.output = context.createGain();
+      this.output.gain.setValueAtTime(0.18, context.currentTime);
+      this.output.connect(context.destination);
+    }
+    if (!shouldRun && context.state === "running" && !this.pendingSuspend) {
+      this.pendingSuspend = context;
+      void context.suspend().then(() => {
+        if (this.pendingSuspend === context) this.pendingSuspend = undefined;
+        if (this.context === context && context.state === "suspended") this.reconcile();
+      }, () => { if (this.pendingSuspend === context) this.pendingSuspend = undefined; });
+    } else if (shouldRun && context.state === "suspended" && !this.pendingResume) {
+      this.pendingResume = context;
+      void context.resume().then(() => {
+        if (this.pendingResume === context) this.pendingResume = undefined;
+        if (this.context === context && context.state === "running") this.reconcile();
+      }, () => { if (this.pendingResume === context) this.pendingResume = undefined; });
+    }
   }
 
   disable() {
     ++this.generation;
     this.enabled = false;
-    this.updateOutput();
     this.stop();
+    this.reconcile();
   }
 
   // A confirming split tap (value = good count) strikes a neutral click.
   play(sound: LabSound, value?: number) {
     const context = this.context;
-    if (!this.enabled || !context || !this.output || context.state !== "running" || document.hidden) return;
+    if (!this.enabled || !this.visible || !context || !this.output || context.state !== "running" || document.hidden) return;
     if (sound === "alpha") {
       clearTimeout(this.splitTimer);
       this.splitTimer = undefined;
@@ -220,6 +259,8 @@ export class LabAudio {
     this.disable();
     const context = this.context;
     this.context = undefined;
+    this.pendingSuspend = undefined;
+    this.pendingResume = undefined;
     this.output = undefined;
     this.buffers.clear();
     if (context) void context.close().catch(() => {});
