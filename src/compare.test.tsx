@@ -11,6 +11,8 @@ import { PlaybackControls } from "./PlaybackControls";
 import { Play3DPlot } from "./Play3DPlot";
 import { Play3DCanvas } from "./Play3DCanvas";
 import { Play3DConstraintSettings } from "./Play3DConstraintSettings";
+import { CmaEsSettingsPanel } from "./CmaEsSettingsPanel";
+import { emptyTwoParamCmaEsPlayback, moveTwoParamCmaEsPlayback } from "./twoParamCmaEs";
 import { compareOptionsForPage, getCompareSampler, type CompareSamplerId } from "./samplers";
 import * as playback from "./playback";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
@@ -430,6 +432,40 @@ describe("Compare in Play", () => {
     expect(performance().compare).toEqual(["random"]);
     expect(propsOf(render(), PlaybackControls).step).toBe(0);
     assertNoOverlays();
+  });
+
+  it("commits only the latest CMA-ES edit and keeps comparison history aligned", async () => {
+    vi.useFakeTimers();
+    try {
+      const render = renderStatefully(() => Play3D({ initialViewMode: "top", sharedSettings: new URLSearchParams("sampler=cmaes&compare=tpe") }));
+      const [details] = findElements(render(), ({ props }) => props.className === "performance-monitor");
+      (details.props as React.DetailsHTMLAttributes<HTMLDetailsElement>).onToggle?.({ currentTarget: { open: true } } as React.ToggleEvent<HTMLDetailsElement>);
+      propsOf(render(), PlaybackControls).onMove(200);
+      await vi.runAllTimersAsync();
+      const panel = () => propsOf(render(), CmaEsSettingsPanel);
+      const performance = () => propsOf(render(), Play3DPerformance);
+      const before = performance().trials;
+      const settings = panel().experiment.cmaEsSettings!;
+      const first = { ...settings, populationSize: 8 };
+      const last = { ...first, sigma0: 2, x0: { x1: 1, x2: -1 } };
+      panel().onChange(first);
+      expect(panel().draftSettings).toEqual(first);
+      expect(panel().experiment.cmaEsSettings).toEqual(settings);
+      expect(performance().trials).toEqual(before);
+      panel().onChange(last);
+      await vi.runAllTimersAsync();
+      expect(panel().experiment.cmaEsSettings).toEqual(last);
+      expect(panel().draftSettings).toBeNull();
+      expect(performance().trials).toEqual(moveTwoParamCmaEsPlayback(emptyTwoParamCmaEsPlayback(), 200, 42, last, "multimodal").trials);
+      expect(performance().comparedTrials?.find(({ id }) => id === "tpe")?.trials).toHaveLength(200);
+      const committed = performance().trials;
+      panel().onChange(first);
+      clickButton(render(), "Cancel");
+      await vi.runAllTimersAsync();
+      expect(panel().experiment.cmaEsSettings).toEqual(last);
+      expect(panel().draftSettings).toBeNull();
+      expect(performance().trials).toEqual(committed);
+    } finally { vi.useRealTimers(); }
   });
 
   describe("3D GP worker seeking", () => {

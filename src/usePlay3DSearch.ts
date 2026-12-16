@@ -32,6 +32,7 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
   const [sampler, setSampler] = useState(initialSearch.sampler);
   const [compare, setCompare] = useState(initialSearch.compare);
   const [cmaEsSettings, setCmaEsSettings] = useState(initialSearch.cmaEsSettings);
+  const [cmaEsDraft, setCmaEsDraft] = useState<TwoParamCmaEsSettings | null>(null);
   const isCmaEs = sampler === "cmaes";
   const isGp = sampler === "gp";
   const [seekTarget, setSeekTarget] = useState<number | null>(null);
@@ -40,6 +41,7 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
     seekController.current?.abort();
     seekController.current = null;
     setSeekTarget(null);
+    setCmaEsDraft(null);
   }
   useLayoutEffect(() => () => seekController.current?.abort(), []);
   useEffect(() => {
@@ -212,8 +214,37 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
 
   function editCmaEsSettings(next: TwoParamCmaEsSettings) {
     pause();
-    setCmaEsSettings(next);
-    if (!unsupported) setCmaEsPlayback(moveTwoParamCmaEsPlayback(emptyTwoParamCmaEsPlayback(), step, seed, next, objectivePreset));
+    if (unsupported) {
+      setCmaEsSettings(next);
+      return;
+    }
+    const empty = emptyTwoParamCmaEsPlayback();
+    const move = (state: typeof empty, target: number) => moveTwoParamCmaEsPlayback(state, target, seed, next, objectivePreset);
+    if (step <= 8) {
+      setCmaEsPlayback(move(empty, step));
+      setCmaEsSettings(next);
+      return;
+    }
+    setCmaEsDraft(next);
+    const controller = new AbortController();
+    seekController.current = controller;
+    setSeekTarget(step);
+    void seekPlayback(empty, (state) => state.trials.length, step, twoParamSettings.count, move, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted || result === null) return;
+        setCmaEsPlayback(result);
+        setCmaEsSettings(next);
+        setCmaEsDraft(null);
+      }).catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setCmaEsDraft(null);
+          setInspection(error instanceof Error ? error.message : "Could not complete the seek.");
+        }
+      }).finally(() => {
+        if (seekController.current !== controller) return;
+        seekController.current = null;
+        setSeekTarget(null);
+      });
   }
 
   function editGpSettings(next: GpSettings) {
@@ -228,7 +259,7 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
   }
 
   return {
-    sampler, compare, mode, seed, objectivePreset, constraintPreset, settings, searchSettings, gpSettings, cmaEsSettings,
+    sampler, compare, mode, seed, objectivePreset, constraintPreset, settings, searchSettings, gpSettings, cmaEsSettings, cmaEsDraft,
     gpPreview, activePlayback, step, tpeStep: playback.trials.length, complete, unsupported, comparedTrials,
     changeSampler, changeCompare, changeConstraint, changeMode, changeObjective, newSeed,
     editTpeSettings, editGpSettings, editCmaEsSettings, cancelSeek,

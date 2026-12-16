@@ -10,6 +10,7 @@ const m = (tex: string) => <HelpMath inline tex={tex} />;
 interface Props extends TuneControls {
   children: ReactNode;
   experiment: Extract<ShareExperiment, { sampler: "cmaes" }>;
+  draftSettings?: TwoParamCmaEsSettings | null;
   onChange: (settings: TwoParamCmaEsSettings) => void;
   seed: number;
   onNewSeed: () => void;
@@ -25,24 +26,25 @@ const populationOptions = Array.from(
   (_, index) => cmaEsPopulationSizeRange.min + index,
 );
 
-export function CmaEsSettingsPanel({ children, experiment, onChange, seed, onNewSeed, status, ...tune }: Props) {
+export function CmaEsSettingsPanel({ children, experiment, draftSettings, onChange, seed, onNewSeed, status, ...tune }: Props) {
   const id = useId();
-  const settings = experiment.cmaEsSettings ?? twoParamCmaEsDefaults;
+  const committedSettings = experiment.cmaEsSettings ?? twoParamCmaEsDefaults;
+  const settings = draftSettings ?? committedSettings;
   const { sigma0, populationSize, x0 } = settings;
   const populationText = populationSize === twoParamCmaEsDefaults.populationSize ? "6 · Auto" : String(populationSize);
   const changeSigma = (value: number) => onChange({ ...settings, sigma0: value });
   const changePopulation = (value: number) => onChange({ ...settings, populationSize: value });
   return (
     <SamplerSettingsShell
-      {...tune} liveSummary={`σ₀ ${sigma0.toFixed(2)} · λ ${populationSize}`}
+      {...tune} liveSummary={`σ₀ ${committedSettings.sigma0.toFixed(2)} · λ ${committedSettings.populationSize}`}
       className="cmaes-model-controls"
       experiment={experiment}
       seed={seed}
       seedLabel="Play 3D Search seed"
       onNewSeed={onNewSeed}
-      isDefault={matchesTwoParamCmaEsDefaults(settings)}
+      isDefault={matchesTwoParamCmaEsDefaults(committedSettings)}
       onReset={() => onChange(twoParamCmaEsDefaults)}
-      isOptunaPreset={matchesOptunaCmaEsPreset(settings)}
+      isOptunaPreset={matchesOptunaCmaEsPreset(committedSettings)}
       onOptunaPreset={() => onChange(optunaCmaEsPreset)}
       optunaPresetHelp={<>
         On this domain, Optuna’s CmaEsSampler defaults give {m(String.raw`\sigma_0=\mathrm{span}/6\approx1.67`)}, {m(String.raw`\lambda=6`)}, and {m("x_0=(0,0)")}. Optuna starts with one random trial and uses a different random number stream, so the same seed can give a different trajectory.
