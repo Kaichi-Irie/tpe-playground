@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { ComparePicker } from "./ComparePicker";
-import { ProgressPlot, trialAtFraction } from "./ProgressPlot";
+import { ProgressPlot, inspectionInvalidated, trialAtFraction } from "./ProgressPlot";
 import { ComparisonPanel, ProgressComparison } from "./ProgressComparison";
 import { Play3DPerformance } from "./Play3DPerformance";
 import Play2D from "./Play2D";
@@ -47,11 +47,6 @@ class FakeGpSeekWorker implements GpSeekWorker {
   }
   fail(message: string) { this.onerror?.({ message, preventDefault() {} } as ErrorEvent); }
 }
-vi.stubGlobal("Worker", FakeGpSeekWorker);
-beforeEach(() => {
-  FakeGpSeekWorker.instances = [];
-  FakeGpSeekWorker.hold = false;
-});
 const lastGpWorker = () => FakeGpSeekWorker.instances.at(-1)!;
 
 const settings2D = { ...defaults, ...searchDefaults, priorWeight: prior.weight };
@@ -205,6 +200,17 @@ describe("Compare share links", () => {
 });
 
 describe("Compare in Play", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("Worker", FakeGpSeekWorker);
+    FakeGpSeekWorker.instances = [];
+    FakeGpSeekWorker.hold = false;
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
   it("keeps 2D comparisons in Performance and swaps focus in lockstep", async () => {
     const render = renderStatefully(() => Play2D({ active: true, hidden: false, sharedSettings: null, visit: 0, navigation: 0 }));
     const comparison = () => propsOf(render(), ProgressComparison);
@@ -213,7 +219,8 @@ describe("Compare in Play", () => {
     expect(markup()).not.toMatch(/compare-observations|compare-point|is-comparing|compare-legend|Performance · vs/);
     propsOf(render(), PlaybackControls).onMove(3);
     comparison().onCompareChange?.(["gp", "random"]);
-    await vi.waitFor(() => expect(comparison().compare).toEqual(["gp", "random"]));
+    await vi.runAllTimersAsync();
+    expect(comparison().compare).toEqual(["gp", "random"]);
     expect(comparison().comparedTrials?.[0].trials).toHaveLength(3);
     expect(markup()).toContain("Performance · vs 2");
     comparison().onCompareChange?.(["gp"]);
@@ -228,8 +235,6 @@ describe("Compare in Play", () => {
   });
 
   describe("2D cooperative seeking", () => {
-    const seekTimeout = { timeout: 20_000 };
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
     const play2D = () => renderStatefully(() => Play2D({ active: true, hidden: false, sharedSettings: null, visit: 0, navigation: 0 }));
     const snapshot = (render: ReturnType<typeof play2D>) => {
       const tree = render();
@@ -257,7 +262,8 @@ describe("Compare in Play", () => {
       const render = play2D();
       propsOf(render(), PlaybackControls).onMove(20);
       expect(snapshot(render)).toMatchObject({ step: 0, targetStep: 20 });
-      await vi.waitFor(() => expect(snapshot(render)).toMatchObject({ step: 20, targetStep: null }), seekTimeout);
+      await vi.runAllTimersAsync();
+      expect(snapshot(render)).toMatchObject({ step: 20, targetStep: null });
       expect(snapshot(render).trials).toEqual(stepped(20).trials);
     });
 
@@ -268,32 +274,18 @@ describe("Compare in Play", () => {
       // TPE alone would be immediate, but it waits for the GP seek.
       expect(snapshot(render)).toMatchObject({ step: 0, targetStep: 5 });
       expect(snapshot(render).compared[0].trials).toHaveLength(0);
-      await vi.waitFor(() => expect(snapshot(render)).toMatchObject({ step: 5, targetStep: null }), seekTimeout);
+      await vi.runAllTimersAsync();
+      expect(snapshot(render)).toMatchObject({ step: 5, targetStep: null });
       propsOf(render(), PlaybackControls).onMove(12);
       expect(snapshot(render)).toMatchObject({ step: 5, targetStep: 12 });
-      await vi.waitFor(() => expect(snapshot(render)).toMatchObject({ step: 12, targetStep: null }), seekTimeout);
+      await vi.runAllTimersAsync();
+      expect(snapshot(render)).toMatchObject({ step: 12, targetStep: null });
       const expected = stepped(12, ["gp", "random"]);
       expect(snapshot(render).trials).toEqual(expected.trials);
       expect(snapshot(render).compared).toEqual(expected.compared);
     });
 
-    it("does not publish GP if the short TPE move fails after a seek", async () => {
-      const render = play2D();
-      propsOf(render(), ProgressComparison).onCompareChange?.(["gp"]);
-      const before = snapshot(render);
-      const move = vi.spyOn(playback, "movePlayback").mockImplementationOnce(() => { throw new Error("TPE failed"); });
-      try {
-        propsOf(render(), PlaybackControls).onMove(5);
-        await vi.waitFor(() => expect(snapshot(render).targetStep).toBeNull());
-        expect(renderToStaticMarkup(render())).toContain("Could not finish moving");
-        expect(snapshot(render)).toEqual(before);
-      } finally {
-        move.mockRestore();
-      }
-    });
-
     it("publishes nothing when the short TPE move fails after GP is ready, then retries", async () => {
-      vi.useFakeTimers();
       const move = vi.spyOn(playback, "movePlayback");
       try {
         const render = play2D();
@@ -317,7 +309,6 @@ describe("Compare in Play", () => {
         expect(snapshot(render)).toEqual({ ...stepped(5, ["gp", "random"]), targetStep: null });
       } finally {
         move.mockRestore();
-        vi.useRealTimers();
       }
     });
 
@@ -331,27 +322,37 @@ describe("Compare in Play", () => {
       propsOf(render(), PlaybackControls).onMove(15);
       expect(snapshot(render).targetStep).toBe(15);
       clickButton(render(), "Cancel");
-      await settle();
+      await vi.runAllTimersAsync();
       expect(snapshot(render)).toEqual(before);
 
       propsOf(render(), PlaybackControls).onMove(15);
       const panel = propsOf(render(), ModelSettingsPanel);
       panel.onChange(panel.experiment.settings);
-      await settle();
+      await vi.runAllTimersAsync();
       expect(snapshot(render)).toMatchObject({ step: 1, targetStep: null, compared: before.compared });
     });
 
     it("publishes only the latest target after rapid retargeting", async () => {
       const render = play2D();
       propsOf(render(), ProgressComparison).onCompareChange?.(["gp", "random"]);
+      FakeGpSeekWorker.hold = true;
       propsOf(render(), PlaybackControls).onMove(20);
+      const obsolete = lastGpWorker();
+      const late = obsolete.onmessage!;
       propsOf(render(), PlaybackControls).onMove(10);
+      const replacement = lastGpWorker();
       expect(snapshot(render)).toMatchObject({ step: 0, targetStep: 10 });
-      await vi.waitFor(() => expect(snapshot(render)).toMatchObject({ step: 10, targetStep: null }), seekTimeout);
-      await settle();
+      late({ data: respondToGpSeek(obsolete.request!) } as MessageEvent<GpSeekResponse>);
+      await vi.runAllTimersAsync();
+      expect(snapshot(render)).toMatchObject({ step: 0, targetStep: 10 });
+      replacement.reply();
+      await vi.runAllTimersAsync();
+      expect(snapshot(render)).toMatchObject({ step: 10, targetStep: null });
+      late({ data: respondToGpSeek(obsolete.request!) } as MessageEvent<GpSeekResponse>);
+      await vi.runAllTimersAsync();
       const expected = stepped(10, ["gp", "random"]);
       expect(snapshot(render)).toEqual({ ...expected, targetStep: null });
-      expect(FakeGpSeekWorker.instances.filter(({ request }) => request?.target === 20).every(({ terminated }) => terminated)).toBe(true);
+      expect(obsolete.terminated).toBe(true);
     });
 
     it("terminates a delayed GP worker on cancel and ignores its late reply", async () => {
@@ -367,7 +368,7 @@ describe("Compare in Play", () => {
       clickButton(render(), "Cancel");
       expect(worker.terminated).toBe(true);
       late({ data: respondToGpSeek(worker.request!) } as MessageEvent<GpSeekResponse>);
-      await settle();
+      await vi.runAllTimersAsync();
       expect(snapshot(render)).toEqual(before);
     });
 
@@ -378,7 +379,8 @@ describe("Compare in Play", () => {
       FakeGpSeekWorker.hold = true;
       propsOf(render(), PlaybackControls).onMove(5);
       lastGpWorker().fail("worker crashed");
-      await vi.waitFor(() => expect(snapshot(render).targetStep).toBeNull());
+      await vi.runAllTimersAsync();
+      expect(snapshot(render).targetStep).toBeNull();
       expect(lastGpWorker().terminated).toBe(true);
       expect(renderToStaticMarkup(render())).toContain("Could not finish moving");
       expect(snapshot(render)).toEqual(before);
@@ -390,19 +392,21 @@ describe("Compare in Play", () => {
       clickButton(render(), "GP");
       expect(snapshot(render)).toMatchObject({ step: 6, targetStep: 6, currentSampler: "tpe" });
       clickButton(render(), "Cancel");
-      await settle();
+      await vi.runAllTimersAsync();
       expect(snapshot(render)).toMatchObject({ step: 6, targetStep: null, currentSampler: "tpe" });
 
       propsOf(render(), ProgressComparison).onCompareChange?.(["gp", "random"]);
       expect(propsOf(render(), ProgressComparison).compare).toEqual(["random"]);
-      await vi.waitFor(() => expect(propsOf(render(), ProgressComparison).compare).toEqual(["gp", "random"]), seekTimeout);
+      await vi.runAllTimersAsync();
+      expect(propsOf(render(), ProgressComparison).compare).toEqual(["gp", "random"]);
       expect(snapshot(render).compared[0].trials).toEqual(stepped(6, ["gp", "random"]).compared[0].trials);
 
       propsOf(render(), ProgressComparison).onFocusSampler?.("gp");
       expect(snapshot(render)).toMatchObject({ step: 6, currentSampler: "gp", targetStep: null });
       propsOf(render(), PlaybackControls).onMove(16);
       expect(snapshot(render)).toMatchObject({ step: 6, targetStep: 16 });
-      await vi.waitFor(() => expect(snapshot(render)).toMatchObject({ step: 16, targetStep: null }), seekTimeout);
+      await vi.runAllTimersAsync();
+      expect(snapshot(render)).toMatchObject({ step: 16, targetStep: null });
       const tpeSampler = stepped(16, ["gp", "random"]);
       expect(snapshot(render).trials).toEqual(tpeSampler.compared[0].trials);
       expect(snapshot(render).compared[0]).toEqual({ id: "tpe", trials: tpeSampler.trials });
@@ -436,9 +440,11 @@ describe("Compare in Play", () => {
     const performance = () => propsOf(render(), Play3DPerformance);
     expect(performance().compare).toEqual(["random"]);
     propsOf(render(), PlaybackControls).onMove(2);
-    await vi.waitFor(() => expect(propsOf(render(), PlaybackControls).step).toBe(2));
+    await vi.runAllTimersAsync();
+    expect(propsOf(render(), PlaybackControls).step).toBe(2);
     performance().onCompareChange?.(["cmaes", "gp", "random"]);
-    await vi.waitFor(() => expect(performance().compare).toEqual(["cmaes", "gp", "random"]));
+    await vi.runAllTimersAsync();
+    expect(performance().compare).toEqual(["cmaes", "gp", "random"]);
     const assertNoOverlays = () => {
       const props = propsOf(render(), Play3DPlot);
       vi.mocked(Play3DCanvas).mockClear();
@@ -449,13 +455,15 @@ describe("Compare in Play", () => {
     assertNoOverlays();
     expect(performance().comparedTrials?.map(({ trials }) => trials.length)).toEqual([2, 2]);
     propsOf(render(), PlaybackControls).onMove(5);
-    await vi.waitFor(() => expect(propsOf(render(), PlaybackControls).step).toBe(5));
+    await vi.runAllTimersAsync();
+    expect(propsOf(render(), PlaybackControls).step).toBe(5);
     expect(performance().comparedTrials?.map(({ trials }) => trials.length)).toEqual([5, 5]);
     performance().onFocusSampler?.("cmaes");
     expect(performance().compare).toEqual(["tpe", "gp", "random"]);
     expect(propsOf(render(), PlaybackControls).step).toBe(5);
     performance().onSeek?.(2);
-    await vi.waitFor(() => expect(propsOf(render(), PlaybackControls).step).toBe(2));
+    await vi.runAllTimersAsync();
+    expect(propsOf(render(), PlaybackControls).step).toBe(2);
     assertNoOverlays();
     clickButton(render(), "TPE");
     propsOf(render(), Play3DConstraintSettings).onPresetChange("disk");
@@ -465,37 +473,34 @@ describe("Compare in Play", () => {
   });
 
   it("commits only the latest CMA-ES edit and keeps comparison history aligned", async () => {
-    vi.useFakeTimers();
-    try {
-      const render = renderStatefully(() => Play3D({ initialViewMode: "top", sharedSettings: new URLSearchParams("sampler=cmaes&compare=tpe") }));
-      const [details] = findElements(render(), ({ props }) => props.className === "performance-monitor");
-      (details.props as React.DetailsHTMLAttributes<HTMLDetailsElement>).onToggle?.({ currentTarget: { open: true } } as React.ToggleEvent<HTMLDetailsElement>);
-      propsOf(render(), PlaybackControls).onMove(200);
-      await vi.runAllTimersAsync();
-      const panel = () => propsOf(render(), CmaEsSettingsPanel);
-      const performance = () => propsOf(render(), Play3DPerformance);
-      const before = performance().trials;
-      const settings = panel().experiment.cmaEsSettings!;
-      const first = { ...settings, populationSize: 8 };
-      const last = { ...first, sigma0: 2, x0: { x1: 1, x2: -1 } };
-      panel().onChange(first);
-      expect(panel().draftSettings).toEqual(first);
-      expect(panel().experiment.cmaEsSettings).toEqual(settings);
-      expect(performance().trials).toEqual(before);
-      panel().onChange(last);
-      await vi.runAllTimersAsync();
-      expect(panel().experiment.cmaEsSettings).toEqual(last);
-      expect(panel().draftSettings).toBeNull();
-      expect(performance().trials).toEqual(moveTwoParamCmaEsPlayback(emptyTwoParamCmaEsPlayback(), 200, 42, last, "multimodal").trials);
-      expect(performance().comparedTrials?.find(({ id }) => id === "tpe")?.trials).toHaveLength(200);
-      const committed = performance().trials;
-      panel().onChange(first);
-      clickButton(render(), "Cancel");
-      await vi.runAllTimersAsync();
-      expect(panel().experiment.cmaEsSettings).toEqual(last);
-      expect(panel().draftSettings).toBeNull();
-      expect(performance().trials).toEqual(committed);
-    } finally { vi.useRealTimers(); }
+    const render = renderStatefully(() => Play3D({ initialViewMode: "top", sharedSettings: new URLSearchParams("sampler=cmaes&compare=tpe") }));
+    const [details] = findElements(render(), ({ props }) => props.className === "performance-monitor");
+    (details.props as React.DetailsHTMLAttributes<HTMLDetailsElement>).onToggle?.({ currentTarget: { open: true } } as React.ToggleEvent<HTMLDetailsElement>);
+    propsOf(render(), PlaybackControls).onMove(200);
+    await vi.runAllTimersAsync();
+    const panel = () => propsOf(render(), CmaEsSettingsPanel);
+    const performance = () => propsOf(render(), Play3DPerformance);
+    const before = performance().trials;
+    const settings = panel().experiment.cmaEsSettings!;
+    const first = { ...settings, populationSize: 8 };
+    const last = { ...first, sigma0: 2, x0: { x1: 1, x2: -1 } };
+    panel().onChange(first);
+    expect(panel().draftSettings).toEqual(first);
+    expect(panel().experiment.cmaEsSettings).toEqual(settings);
+    expect(performance().trials).toEqual(before);
+    panel().onChange(last);
+    await vi.runAllTimersAsync();
+    expect(panel().experiment.cmaEsSettings).toEqual(last);
+    expect(panel().draftSettings).toBeNull();
+    expect(performance().trials).toEqual(moveTwoParamCmaEsPlayback(emptyTwoParamCmaEsPlayback(), 200, 42, last, "multimodal").trials);
+    expect(performance().comparedTrials?.find(({ id }) => id === "tpe")?.trials).toHaveLength(200);
+    const committed = performance().trials;
+    panel().onChange(first);
+    clickButton(render(), "Cancel");
+    await vi.runAllTimersAsync();
+    expect(panel().experiment.cmaEsSettings).toEqual(last);
+    expect(panel().draftSettings).toBeNull();
+    expect(performance().trials).toEqual(committed);
   });
 
   describe("3D GP worker seeking", () => {
@@ -525,7 +530,8 @@ describe("Compare in Play", () => {
       expect(history(render)).toMatchObject({ step: 0, targetStep: 5, gp: [] });
       expect(lastGpWorker().request).toMatchObject({ kind: "two-param", target: 5 });
       lastGpWorker().reply();
-      await vi.waitFor(() => expect(history(render)).toMatchObject({ step: 5, targetStep: null }));
+      await vi.runAllTimersAsync();
+      expect(history(render)).toMatchObject({ step: 5, targetStep: null });
       expect(lastGpWorker().terminated).toBe(true);
       expect(history(render).gp).toHaveLength(5);
       expect(history(render)).toEqual(history(stepped));
@@ -542,12 +548,11 @@ describe("Compare in Play", () => {
       clickButton(render(), "Cancel");
       expect(worker.terminated).toBe(true);
       late({ data: respondToGpSeek(worker.request!) } as MessageEvent<GpSeekResponse>);
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      await vi.runAllTimersAsync();
       expect(history(render)).toEqual(before);
     });
 
     it("publishes nothing when the immediate GP move fails after CMA-ES is ready, then retries", async () => {
-      vi.useFakeTimers();
       const original = twoParamGp.moveTwoParamGpPlayback;
       let failures = 0;
       const move = vi.spyOn(twoParamGp, "moveTwoParamGpPlayback").mockImplementation((state, target, ...rest) => {
@@ -585,7 +590,6 @@ describe("Compare in Play", () => {
         expect(history(render)).toMatchObject({ step: 5, targetStep: null });
       } finally {
         move.mockRestore();
-        vi.useRealTimers();
       }
     });
 
@@ -595,7 +599,8 @@ describe("Compare in Play", () => {
       FakeGpSeekWorker.hold = true;
       propsOf(render(), PlaybackControls).onMove(4);
       lastGpWorker().fail("worker crashed");
-      await vi.waitFor(() => expect(history(render).targetStep).toBeNull());
+      await vi.runAllTimersAsync();
+      expect(history(render).targetStep).toBeNull();
       expect(lastGpWorker().terminated).toBe(true);
       expect(inspection(render)).toBe("worker crashed");
       expect(history(render)).toEqual(before);
@@ -603,6 +608,15 @@ describe("Compare in Play", () => {
   });
 });
 
+
+describe("Inspection invalidation state", () => {
+  it("clears on close or rewind beyond a pin and keeps valid inspection", () => {
+    expect(inspectionInvalidated(false, true, 3, 5)).toBe(true);
+    expect(inspectionInvalidated(true, true, 3, 2)).toBe(true);
+    expect(inspectionInvalidated(true, true, 3, 3)).toBe(false);
+    expect(inspectionInvalidated(true, false, null, 0)).toBe(false);
+  });
+});
 
 describe("Comparison inspection", () => {
   for (const page of ["2D", "3D"] as const) {

@@ -13,7 +13,7 @@ import { twoParamDefaultModelSettings, emptyTwoParamPlayback, findTwoParamObject
 
 const asMetricTrials = (values: readonly TwoParamTrial[]) => values.map((trial) => ({ id: trial.id, x: trial.x1, y: trial.value, feasible: trial.violation === 0 }));
 
-interface FillingRun {
+export interface FillingRun {
   seed: number;
   mode: DensityMode;
   settings: TwoParamSearchSettings;
@@ -21,8 +21,9 @@ interface FillingRun {
 
 // Prefixes belong to one immutable set of comparison inputs. A shortened
 // history can immediately reuse the same prefix without running the sampler.
-export function useFillingComparison(run: FillingRun | null, step: number) {
-  const [saved, save] = useState(() => ({ run, playback: emptyTwoParamPlayback(), failedAt: -1 }));
+export type FillingState = { run: FillingRun | null; playback: TwoParamPlayback; failedAt: number };
+
+export function fillingTransition(saved: FillingState, run: FillingRun | null, step: number) {
   const prefix = saved.run === run ? saved.playback : emptyTwoParamPlayback();
   const missing = step - prefix.trials.length;
   // Keep startup-sized jumps immediate. Commit longer catch-up in bounded
@@ -33,20 +34,31 @@ export function useFillingComparison(run: FillingRun | null, step: number) {
   const playback = run && missing > 0 && !pending
     ? moveTwoParamPlayback(prefix, step, run.seed, run.mode, run.settings)
     : prefix;
-  if (saved.run !== run || playback !== saved.playback) save({ run, playback, failedAt: -1 });
+  const next = saved.run !== run || playback !== saved.playback ? { run, playback, failedAt: -1 } : saved;
+  return { next, prefix, target, pending, failed, trials: run ? playback.trials.slice(0, step) : null };
+}
+
+export function scheduleFillingSeek(run: FillingRun, prefix: TwoParamPlayback, target: number, save: (state: FillingState) => void) {
+  const controller = new AbortController();
+  void seekTwoParamPlayback(prefix, target, run.seed, run.mode, run.settings, controller.signal)
+    .then((result) => {
+      if (result && !controller.signal.aborted) save({ run, playback: result, failedAt: -1 });
+    }).catch(() => {
+      if (!controller.signal.aborted) save({ run, playback: prefix, failedAt: target });
+    });
+  return () => controller.abort();
+}
+
+export function useFillingComparison(run: FillingRun | null, step: number) {
+  const [saved, save] = useState<FillingState>(() => ({ run, playback: emptyTwoParamPlayback(), failedAt: -1 }));
+  const { next, prefix, target, pending, failed, trials } = fillingTransition(saved, run, step);
+  if (next !== saved) save(next);
 
   useEffect(() => {
     if (!run || !pending || failed) return;
-    const controller = new AbortController();
-    void seekTwoParamPlayback(prefix, target, run.seed, run.mode, run.settings, controller.signal)
-      .then((result) => {
-        if (result && !controller.signal.aborted) save({ run, playback: result, failedAt: -1 });
-      }).catch(() => {
-        if (!controller.signal.aborted) save({ run, playback: prefix, failedAt: target });
-      });
-    return () => controller.abort();
+    return scheduleFillingSeek(run, prefix, target, save);
   }, [run, pending, prefix, target, failed]);
-  return { trials: run ? playback.trials.slice(0, step) : null, failed };
+  return { trials, failed };
 }
 
 export const Play3DPerformance = memo(function Play3DPerformance({ trials, proposals, seed, objectivePreset, constraintPreset = "none", mode = "multivariate", settings = twoParamDefaultModelSettings, sampler = "tpe", gpSettings, comparedTrials, compare, onCompareChange, onFocusSampler, onSeek }: {

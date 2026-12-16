@@ -1,83 +1,67 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import * as React from "react";
-import { expect, it, vi, onTestFinished } from "vitest";
+import { expect, it, vi } from "vitest";
 import * as seeking from "./seekTwoParamPlayback";
-import { Play3DPerformance, useFillingComparison } from "./Play3DPerformance";
+import { Play3DPerformance, fillingTransition, scheduleFillingSeek, type FillingState } from "./Play3DPerformance";
 import { ProgressPlot } from "./ProgressPlot";
 import { gpDefaults } from "./gpSettings";
 import { emptyTwoParamGpPlayback, moveTwoParamGpPlayback } from "./twoParamGp";
 import { emptyTwoParamCmaEsPlayback, moveTwoParamCmaEsPlayback, twoParamCmaEsDefaults } from "./twoParamCmaEs";
 import { twoParamDefaultModelSettings, emptyTwoParamPlayback, findTwoParamObjectiveMinimum, moveTwoParamPlayback, twoParamObjectivePresets, twoParamSettings } from "./twoParamTpe";
 
-vi.mock("react", { spy: true });
-
-// Run just this hook with the same state slot between renders. Node's server
-// renderer does not run effect cleanups or the asynchronous catch-up.
-function fillingSession() {
-  let saved: unknown;
-  let cleanup: (() => void) | undefined;
-  function render(run: Parameters<typeof useFillingComparison>[0], step: number) {
-    cleanup?.();
-    vi.mocked(React.useState).mockImplementationOnce((initial?: unknown) => {
-      saved ??= typeof initial === "function" ? initial() : initial;
-      return [saved, (next: unknown) => { saved = next; }];
-    });
-    vi.mocked(React.useEffect).mockImplementationOnce((effect) => {
-      const dispose = effect();
-      cleanup = typeof dispose === "function" ? dispose : undefined;
-    });
-    return useFillingComparison(run, step);
-  }
-  return { render, close: () => cleanup?.() };
-}
-
-it("extends the alternate prefix, catches up and discards obsolete runs", async () => {
+it("extends alternate prefixes, invalidates settings, and aligns rewinds", async ({ onTestFinished }) => {
   vi.useFakeTimers();
   onTestFinished(() => { vi.useRealTimers(); });
-  const session = fillingSession();
   const settings = { ...twoParamDefaultModelSettings, constraintPreset: "disk", priorWeight: 0, infeasibleFilling: false } as const;
   const run = { settings, seed: 42, mode: "multivariate" } as const;
   const reference = moveTwoParamPlayback(emptyTwoParamPlayback(), 100, run.seed, run.mode, settings);
-  const render = (step: number) => session.render(run, step).trials!;
-  expect(render(0)).toEqual([]);
-  const first = render(1);
-  expect(first).toEqual(reference.trials.slice(0, 1));
-  expect(render(2)[0]).toBe(first[0]);
-  expect(render(10)).toEqual(reference.trials.slice(0, 10));
-  expect(render(100)).toHaveLength(10);
-  expect(render(3)).toEqual(reference.trials.slice(0, 3));
-  await vi.runAllTimersAsync();
-  expect(render(100)).toHaveLength(10);
-  session.close();
-  await vi.runAllTimersAsync();
-  expect(render(100)).toHaveLength(10);
-  for (const step of [42, 74, 100]) {
-    await vi.runAllTimersAsync();
-    expect(render(100)).toEqual(reference.trials.slice(0, step));
+  let state: FillingState = { run, playback: emptyTwoParamPlayback(), failedAt: -1 };
+  for (const step of [1, 2, 10]) {
+    const transition = fillingTransition(state, run, step);
+    expect(transition.trials).toEqual(reference.trials.slice(0, step));
+    state = transition.next;
   }
-  expect(render(63).every((trial) => trial.violation > 0)).toBe(true);
-  expect(render(64)[63].violation).toBe(0);
+  const pending = fillingTransition(state, run, 100);
+  expect(pending).toMatchObject({ pending: true, target: 42 });
+  expect(pending.trials).toEqual(reference.trials.slice(0, 10));
+  expect(fillingTransition(state, run, 3).trials).toEqual(reference.trials.slice(0, 3));
+  const first = state.playback.trials[0];
+  for (const expected of [42, 74, 100]) {
+    const { prefix, target } = fillingTransition(state, run, 100);
+    expect(target).toBe(expected);
+    scheduleFillingSeek(run, prefix, target, (result) => { state = result; });
+    await vi.runAllTimersAsync();
+    expect(state.playback.trials[0]).toBe(first);
+    expect(state.playback.trials).toEqual(reference.trials.slice(0, expected));
+  }
+  expect(fillingTransition(state, run, 63).trials?.every((trial) => trial.violation > 0)).toBe(true);
+  expect(fillingTransition(state, run, 64).trials?.[63].violation).toBe(0);
   const edited = { ...run, seed: 7, settings: { ...settings, gamma: 0.4 } };
-  expect(session.render(edited, 100).trials).toEqual([]);
-  expect(session.render(edited, 8).trials).toEqual(moveTwoParamPlayback(emptyTwoParamPlayback(), 8, 7, run.mode, edited.settings).trials);
-  expect(session.render(null, 0).trials).toBeNull();
-  session.close();
+  expect(fillingTransition(state, edited, 100).trials).toEqual([]);
+  expect(fillingTransition(state, edited, 8).trials).toEqual(moveTwoParamPlayback(emptyTwoParamPlayback(), 8, 7, run.mode, edited.settings).trials);
+  expect(fillingTransition(state, null, 0).trials).toBeNull();
 });
 
-it("reports failed catch-up without publishing a partial alternate history", async () => {
-  const session = fillingSession();
+it("cancels obsolete filling seeks and records failures only for the current target", async () => {
   const run = { seed: 42, mode: "multivariate", settings: { constraintPreset: "disk" } } as const;
-  const seek = vi.spyOn(seeking, "seekTwoParamPlayback").mockRejectedValueOnce(new Error("Seek failed"));
+  const prefix = emptyTwoParamPlayback();
+  let resolve!: (value: ReturnType<typeof emptyTwoParamPlayback>) => void;
+  const seek = vi.spyOn(seeking, "seekTwoParamPlayback").mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+  const save = vi.fn();
   try {
-    session.render(run, 100);
+    const cancel = scheduleFillingSeek(run, prefix, 32, save);
+    cancel();
+    resolve(moveTwoParamPlayback(prefix, 32, run.seed, run.mode, run.settings));
+    await Promise.resolve();
+    expect(save).not.toHaveBeenCalled();
+    seek.mockRejectedValueOnce(new Error("Seek failed"));
+    scheduleFillingSeek(run, prefix, 32, save);
     await Promise.resolve();
     await Promise.resolve();
-    expect(session.render(run, 100)).toEqual({ failed: true, trials: [] });
-    expect(session.render(run, 1).failed).toBe(false);
-  } finally {
-    seek.mockRestore();
-    session.close();
-  }
+    expect(save).toHaveBeenCalledWith({ run, playback: prefix, failedAt: 32 });
+    const failed = fillingTransition(save.mock.calls[0][0], run, 100);
+    expect(failed).toMatchObject({ failed: true, trials: [] });
+    expect(fillingTransition(failed.next, run, 1).failed).toBe(false);
+  } finally { seek.mockRestore(); }
 });
 
 it.each([0, 5])("labels default Play 3D performance as TPE at trial %i", (step) => {

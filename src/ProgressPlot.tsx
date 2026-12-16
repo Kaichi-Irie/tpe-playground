@@ -5,6 +5,10 @@ import { useChartTypeScale } from "./usePlotSize";
 
 type Series = readonly (number | null)[];
 
+export function inspectionInvalidated(active: boolean, wasActive: boolean, pinnedTrial: number | null, step: number): boolean {
+  return (!active && wasActive) || (pinnedTrial !== null && pinnedTrial > step);
+}
+
 export function trialAtFraction(fraction: number, upper: number, step: number): number | null {
   if (step <= 0 || upper <= 1 || !Number.isFinite(fraction)) return null;
   const clamped = Math.max(0, Math.min(1, fraction));
@@ -57,7 +61,6 @@ export function ProgressPlot({ title, definition, tpe, random, third, currentLab
   const [wasActive, setWasActive] = useState(active);
   if (active !== wasActive) {
     setWasActive(active);
-    if (!active) { setPinnedTrial(null); setHoverFraction(null); }
   }
   const [width, setWidth] = useState(720);
   useEffect(() => {
@@ -73,7 +76,7 @@ export function ProgressPlot({ title, definition, tpe, random, third, currentLab
   const plot = { left: 62 * typeScale, right: width - 20 * typeScale, top: 24 * typeScale, bottom: height - 52 * typeScale };
   const centerX = (plot.left + plot.right) / 2;
   const step = Math.max(tpe.length, random?.length ?? 0, third?.values.length ?? 0, ...extraSeries.map(({ values }) => values.length));
-  if (pinnedTrial !== null && pinnedTrial > step) {
+  if (inspectionInvalidated(active, wasActive, pinnedTrial, step)) {
     setPinnedTrial(null);
     setHoverFraction(null);
   }
