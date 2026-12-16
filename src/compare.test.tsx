@@ -251,6 +251,50 @@ describe("Compare in Play", () => {
 
 
 describe("Comparison inspection", () => {
+  for (const page of ["2D", "3D"] as const) {
+    for (const input of ["keyboard", "pointer"] as const) {
+      it(`clears a ${input} pin after ${page}-style history resets or rewinds past it`, () => {
+        let step = 3;
+        const render = renderStatefully(() => ProgressPlot({
+          title: `${page} progress`, definition: "", tpe: [4, 2, 1, 0.5].slice(0, step),
+          random: [5, 3, 2, 1].slice(0, step), currentLabel: "TPE", onSeek: () => {},
+          ...(page === "3D" ? { third: { label: "Third", values: [6, 4, 3, 2].slice(0, step) } } : {}),
+        }));
+        const html = () => renderToStaticMarkup(render());
+        const pin = () => {
+          const tree = render();
+          if (input === "keyboard") {
+            const scrub = findElements(tree, ({ props }) => props.className === "comparison-scrub sr-only")[0];
+            (scrub.props.onChange as unknown as (event: unknown) => void)({ target: { value: "2" } });
+          } else {
+            const svg = findElements(tree, ({ type }) => type === "svg")[0];
+            (svg.props.onClick as unknown as (event: unknown) => void)({
+              clientX: 125.8, clientY: 100,
+              currentTarget: { getScreenCTM: () => null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 720, height: 400 }) },
+            });
+          }
+          expect(html()).toContain("Rewind to trial 2");
+        };
+        pin();
+        step = 4;
+        expect(html()).toContain("Rewind to trial 2");
+        step = 0;
+        expect(html()).not.toContain("Rewind to trial 2");
+        step = 3;
+        expect(html()).not.toContain("comparison-inspect-line");
+        expect(html()).not.toContain("Rewind to trial 2");
+        pin();
+        step = 2;
+        expect(html()).toContain('aria-label="Clear pinned trial"');
+        step = 1;
+        expect(html()).not.toContain('aria-label="Clear pinned trial"');
+        step = 3;
+        expect(html()).not.toContain("comparison-inspect-line");
+        expect(html()).not.toContain("Rewind to trial 2");
+      });
+    }
+  }
+
   it("maps fractions to available trials and rejects invalid inputs", () => {
     expect(trialAtFraction(0.5, 11, 11)).toBe(6);
     expect(trialAtFraction(-1, 11, 11)).toBe(1);
