@@ -8,7 +8,7 @@ import { usePlayGuide } from "./usePlayGuide";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { readPlay2DSharedSearch, type SharedSearch } from "./shareSearch";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { trialLimit, buildOneParamView, prior, searchDefaults, defaults, domain, runSearch, proposeTrial, oneParamProposalFromTrace, type Trial } from "./oneParamTpe";
+import { trialLimit, buildOneParamView, prior, searchDefaults, defaults, domain, proposeTrial, oneParamProposalFromTrace, type Trial } from "./oneParamTpe";
 
 import { getObjective, objectivePresets, type ObjectivePreset } from "./objectives";
 
@@ -103,7 +103,6 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
   const objectiveValues = useMemo(() => grid.map(objectiveDefinition.evaluate), [objectiveDefinition]);
   const [playback, setPlayback] = useState(emptyPlayback);
   const [gpPlayback, setGpPlayback] = useState(emptyOneParamGpPlayback);
-  const randomTrials = useMemo(() => runSearch(seed, trialLimit, 0, { ...defaults, startupTrials: trialLimit, objectivePreset }).trials, [seed, objectivePreset]);
   const tpeConfig = useMemo(() => ({ gamma, bandwidth, bandwidthRule, weights, startupTrials, candidates, objectivePreset }),
     [gamma, bandwidth, bandwidthRule, weights, startupTrials, candidates, objectivePreset]);
   const moveTpe = useCallback((current: typeof playback, target: number) => movePlayback(current, target, seed, priorWeight, tpeConfig),
@@ -262,7 +261,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
     id, trials: id === "gp" ? gpPlayback.trials.slice(0, step) : playback.trials.slice(0, step),
   }]), [compare, gpPlayback.trials, playback.trials, step]);
   const hasExtraCompare = compare.some((id) => id !== "random");
-  const proposals = useMemo(() => playback.proposals.slice(0, playback.step), [playback]);
+  const proposals = playback.proposals;
   const trials = isGp ? gpPlayback.trials : tpeTrials;
   const model = useMemo(() => buildOneParamView(tpeTrials, grid, priorWeight, { gamma, bandwidth, bandwidthRule, weights, startupTrials, candidates, objectivePreset }), [tpeTrials, priorWeight, gamma, bandwidth, bandwidthRule, weights, startupTrials, candidates, objectivePreset]);
   const proposal = useMemo(() => isGp || step === trialLimit ? undefined : playback.proposals[step] ?? (model.fitted && step >= startupTrials ? oneParamProposalFromTrace(model.fitted.propose(seed)) : proposeTrial(tpeTrials, seed, priorWeight, { gamma, bandwidth, bandwidthRule, weights, startupTrials, candidates, objectivePreset })), [isGp, step, playback.proposals, model.fitted, tpeTrials, seed, priorWeight, gamma, bandwidth, bandwidthRule, weights, startupTrials, candidates, objectivePreset]);
@@ -496,7 +495,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
       <details className="performance-monitor" {...overlays.performance}>
         <summary><span className="performance-caption">Best f(x) <strong title={bestValue}>{bestValue}</strong></span><span>Performance{hasExtraCompare && ` · vs ${compare.length}`} <span aria-hidden="true">⌄</span></span></summary>
         <ProgressComparison trials={trials} proposals={isGp ? undefined : proposals} randomOnly={activeStartupTrials >= trialLimit} seed={seed}
-          objectivePreset={objectivePreset} compare={compare} onCompareChange={changeCompare} onFocusSampler={(id) => { if (id === "tpe" || id === "gp") changeSampler(id); }} onSeek={moveTo} active={overlays.performanceOpen} randomTrials={randomTrials} comparedTrials={comparedTrials} currentSampler={sampler} currentLabel={isGp ? (gpSettings.startupTrials >= trialLimit ? "Random only" : "GP") : undefined} />
+          objectivePreset={objectivePreset} compare={compare} onCompareChange={changeCompare} onFocusSampler={(id) => { if (id === "tpe" || id === "gp") changeSampler(id); }} onSeek={moveTo} active={overlays.performanceOpen} comparedTrials={comparedTrials} currentSampler={sampler} currentLabel={isGp ? (gpSettings.startupTrials >= trialLimit ? "Random only" : "GP") : undefined} />
       </details>
     </div>
   );

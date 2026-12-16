@@ -100,23 +100,11 @@ it("renders the density explorer with playback controls and an empty initial his
   expect(html).toContain('<a href="https://github.com/Kaichi-Irie/tpe-playground">View the playground’s source code on GitHub</a>');
 });
 
-it("renders a synchronized comparison with no results before evaluation", () => {
+it("defers the comparison chart until Performance opens", () => {
   const html = renderToStaticMarkup(<App />);
-  expect(html).toContain("Best so far");
-  expect(html).toContain("Random search");
-  expect(html).not.toContain("evaluations each");
-  expect(html).toContain("Play or step forward");
-  expect(html).toContain("to compare progress.");
-  expect(html).toContain("Average regret");
-  expect(html).not.toContain("Curated");
-  expect(html).not.toContain("selected for");
-  expect(html).not.toContain("Comparison scale");
-  expect(html).toContain("Comparison metric");
-  expect(html).not.toContain("Absolute error because");
-  expect(html).toContain('aria-label="About Best so far"');
-  expect(html).toContain("Lower is better");
-  expect(html).not.toContain("Comparison setup");
-  expect(html).not.toContain("About this metric");
+  expect(html).toContain("Performance");
+  expect(html).not.toContain("comparison-scoreboard");
+  expect(html).not.toContain("Comparison metric");
   expect(html).toContain("settings-dialog");
   expect(html).toContain("How to read this plot");
 });

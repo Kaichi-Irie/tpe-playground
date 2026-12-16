@@ -1,3 +1,4 @@
+import { evaluateField } from "./model/tpe/visualization";
 import { expect, it } from "vitest";
 import { getObjective } from "./objectives";
 import { buildOneParamView, defaults, fitOneParamModel, proposeTrial, runSearch, splitTrials } from "./oneParamTpe";
@@ -180,5 +181,17 @@ it("rejects invalid search settings even for an empty search", () => {
     const config = { gamma: 0.2, bandwidth: 0.4, candidates };
     expect(() => runSearch(42, 0, 1, config)).toThrow();
     expect(() => proposeTrial([], 42, 1, config)).toThrow();
+  }
+});
+
+it("matches all three reference fields across the Play grid", () => {
+  const grid = Array.from({ length: 501 }, (_, i) => -5 + i / 50);
+  const { trials } = runSearch(42, 40);
+  for (const weight of [0, 1]) {
+    const view = buildOneParamView(trials, grid, weight, defaults);
+    const request = { axes: ["x"], points: grid.map((x) => ({ x })), projection: { kind: "full" } } as const;
+    for (const [field, values] of [["good-density", view.goodDensity], ["bad-density", view.badDensity], ["log-ratio", view.acquisition]] as const) {
+      expect(values).toEqual(evaluateField(view.fitted!, { ...request, field }).values);
+    }
   }
 });

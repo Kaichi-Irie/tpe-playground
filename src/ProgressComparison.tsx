@@ -7,13 +7,15 @@ import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
 import { ProgressPlot, type ProgressSeries } from "./ProgressPlot";
 import { getSampler, type SamplerId, type CompareSamplerId, type SamplerPage } from "./samplers";
-import { trialLimit, defaults, runSearch, type Proposal, type Trial } from "./oneParamTpe";
+import { randomOneParamTrials } from "./randomBaseline";
+import type { Proposal, Trial } from "./oneParamTpe";
 
-export const ProgressComparison = memo(function ProgressComparison({ trials, proposals, randomOnly, seed, objectivePreset, currentSampler = "tpe", currentLabel, randomTrials: sharedRandomTrials, comparedTrials, compare, onCompareChange, onFocusSampler, onSeek, active }: { trials: readonly Trial[]; proposals?: readonly Proposal[]; randomOnly: boolean; seed: number; objectivePreset: ObjectivePreset; currentSampler?: SamplerId; currentLabel?: string; randomTrials?: readonly Trial[]; comparedTrials?: readonly ComparedTrials<Trial>[]; compare?: readonly CompareSamplerId[]; onCompareChange?: (next: CompareSamplerId[]) => void; onFocusSampler?: (id: SamplerId) => void; onSeek?: (trial: number) => void; active?: boolean }) {
-  const minimum = useMemo(() => findObjectiveMinimum(objectivePreset), [objectivePreset]);
-  const randomTrials = useMemo(() => sharedRandomTrials ?? runSearch(seed, trialLimit, 0, { ...defaults, startupTrials: trialLimit, objectivePreset }).trials, [sharedRandomTrials, seed, objectivePreset]);
-  const showRandom = compare ? compare.includes("random") : true;
-  return <ComparisonPanel showRandom={showRandom} compareControls={compare && onCompareChange ? { page: "play-2d", selected: compare, onChange: onCompareChange } : undefined} trials={trials} currentSampler={currentSampler} currentLabel={currentLabel ?? currentRunLabel(proposals ?? [], randomOnly)} randomTrials={randomTrials} comparedTrials={comparedTrials} onFocusSampler={onFocusSampler} onSeek={onSeek} active={active} minimum={minimum.y} />;
+export const ProgressComparison = memo(function ProgressComparison({ trials, proposals, randomOnly, seed, objectivePreset, currentSampler = "tpe", currentLabel, comparedTrials, compare, onCompareChange, onFocusSampler, onSeek, active = true }: { trials: readonly Trial[]; proposals?: readonly Proposal[]; randomOnly: boolean; seed: number; objectivePreset: ObjectivePreset; currentSampler?: SamplerId; currentLabel?: string; comparedTrials?: readonly ComparedTrials<Trial>[]; compare?: readonly CompareSamplerId[]; onCompareChange?: (next: CompareSamplerId[]) => void; onFocusSampler?: (id: SamplerId) => void; onSeek?: (trial: number) => void; active?: boolean }) {
+  const showRandom = compare?.includes("random") ?? true;
+  const minimum = useMemo(() => active ? findObjectiveMinimum(objectivePreset).y : 0, [active, objectivePreset]);
+  const randomTrials = useMemo(() => active && showRandom ? randomOneParamTrials(seed, objectivePreset) : [],
+    [active, showRandom, seed, objectivePreset]);
+  return <ComparisonPanel showRandom={showRandom} compareControls={compare && onCompareChange ? { page: "play-2d", selected: compare, onChange: onCompareChange } : undefined} trials={trials} currentSampler={currentSampler} currentLabel={currentLabel ?? (active ? currentRunLabel(proposals ?? [], randomOnly) : "")} randomTrials={randomTrials} comparedTrials={comparedTrials} onFocusSampler={onFocusSampler} onSeek={onSeek} active={active} minimum={minimum} />;
 });
 
 export type ComparedTrials<T> = { id: SamplerId; trials: readonly T[] };
@@ -38,6 +40,7 @@ export function ComparisonPanel({ trials, currentLabel, currentSampler = "tpe", 
   approximate?: boolean;
 }) {
   const [selectedMetric, setMetric] = useState<"best" | "regret">("best");
+  if (active === false) return <></>;
   const metric = constrained ? "best" : selectedMetric;
   const random = randomTrials.slice(0, trials.length);
   const bestValuesOf = (samples: readonly MetricTrial[]) => constrained ? bestFeasibleSoFar(samples) : bestSoFar(samples);
