@@ -8,7 +8,7 @@ it.each([0, 5])("labels default Play 2D performance as TPE at trial %i", (step) 
   const objectivePreset = "multimodal";
   const run = runSearch(seed, step, 0, { ...defaults, objectivePreset });
   const html = renderToStaticMarkup(<ProgressComparison {...run} randomOnly={false} seed={seed} objectivePreset={objectivePreset} />);
-  expect(html).toContain('class="comparison-tpe"><i aria-hidden="true"></i>TPE');
+  expect(html).toContain('class="comparison-tpe" data-current="true"><i aria-hidden="true"></i>TPE');
   expect(html).toContain("Best so far: TPE versus Random search");
 });
 
@@ -17,7 +17,7 @@ it("labels Play 2D performance as random only when configured for random search 
   const objectivePreset = "multimodal";
   const run = runSearch(seed, 12, 0, { ...defaults, startupTrials: trialLimit, objectivePreset });
   const html = renderToStaticMarkup(<ProgressComparison {...run} randomOnly seed={seed} objectivePreset={objectivePreset} />);
-  expect(html).toContain('class="comparison-tpe"><i aria-hidden="true"></i>Random only');
+  expect(html).toContain('class="comparison-tpe" data-current="true"><i aria-hidden="true"></i>Random only');
   expect(html).toContain("Best so far: Random only versus Random search");
   expect(html).toContain("Random only is solid blue.");
 });
@@ -27,7 +27,7 @@ it("keeps the Play 2D TPE label when the current setting changes to random only 
   const objectivePreset = "multimodal";
   const run = runSearch(seed, 12, 0, { ...defaults, objectivePreset });
   const html = renderToStaticMarkup(<ProgressComparison {...run} randomOnly seed={seed} objectivePreset={objectivePreset} />);
-  expect(html).toContain('class="comparison-tpe"><i aria-hidden="true"></i>TPE');
+  expect(html).toContain('class="comparison-tpe" data-current="true"><i aria-hidden="true"></i>TPE');
 });
 
 it.each([
@@ -44,4 +44,24 @@ it.each(["GP", "Random only"])("renders the Play 2D %s performance series in pur
     currentSampler="gp" currentLabel={currentLabel} randomOnly={currentLabel === "Random only"} seed={42} objectivePreset="multimodal" />);
   expect(html).toContain('data-sampler="gp" style="--comparison-current:var(--sampler-gp)"');
   expect(html).toContain(`${currentLabel} is solid purple.`);
+});
+
+it("hides Random and shows the current objective and gap in the scoreboard", () => {
+  const html = renderToStaticMarkup(<ComparisonPanel trials={[{ id: 1, x: 0, y: 3 }]} randomTrials={[{ id: 1, x: 0, y: 5 }]} minimum={1} currentLabel="TPE" showRandom={false} />);
+  expect(html).toContain("Best so far: TPE");
+  expect(html).not.toContain("Random search");
+  expect(html).not.toContain("random-progress-line");
+  expect(html).toContain("Best f(x)");
+  expect(html).toContain("Rel. gap");
+  expect(html).toContain('class="comparison-num">3.000</td>');
+  expect(html).toContain('class="comparison-num">2.000</td>');
+  const empty = renderToStaticMarkup(<ComparisonPanel trials={[]} randomTrials={[]} minimum={1} currentLabel="TPE" />);
+  expect(empty).toContain('class="comparison-num">—</td>');
+});
+
+it("places comparison controls inside the panel when supplied", () => {
+  const html = renderToStaticMarkup(<ProgressComparison trials={[]} randomOnly={false} seed={42} objectivePreset="multimodal" compare={[]} onCompareChange={() => {}} />);
+  expect(html).toContain('aria-label="Compare samplers"');
+  expect(html).toContain('class="compare-chip"');
+  expect(html).not.toContain("Random search");
 });

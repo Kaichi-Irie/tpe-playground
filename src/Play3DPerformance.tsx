@@ -5,13 +5,17 @@ import type { TwoParamConstraintPreset } from "./twoParamConstraints";
 import { currentRunLabel } from "./comparison";
 import { ComparisonPanel, type ComparedTrials } from "./ProgressComparison";
 import { PanelClose } from "./PanelClose";
-import { getSampler, type SamplerId } from "./samplers";
+import { getSampler, type SamplerId, type CompareSamplerId } from "./samplers";
 import type { TwoParamCmaEsProposal, TwoParamCmaEsSettings } from "./twoParamCmaEs";
 import { twoParamDefaultModelSettings, emptyTwoParamPlayback, findTwoParamObjectiveMinimum, moveTwoParamPlayback, twoParamSettings, type DensityMode, type TwoParamModelSettings, type TwoParamObjectivePreset, type TwoParamPlayback, type TwoParamTrial } from "./twoParamTpe";
 
 const asMetricTrials = (values: readonly TwoParamTrial[]) => values.map((trial) => ({ id: trial.id, x: trial.x1, y: trial.value, feasible: trial.violation === 0 }));
 
-export const Play3DPerformance = memo(function Play3DPerformance({ trials, proposals, seed, objectivePreset, constraintPreset = "none", mode = "multivariate", settings = twoParamDefaultModelSettings, sampler = "tpe", gpSettings, randomTrials: sharedRandomTrials, comparedTrials }: {
+export const Play3DPerformance = memo(function Play3DPerformance({ trials, proposals, seed, objectivePreset, constraintPreset = "none", mode = "multivariate", settings = twoParamDefaultModelSettings, sampler = "tpe", gpSettings, randomTrials: sharedRandomTrials, comparedTrials, compare, onCompareChange, onFocusSampler, onSeek }: {
+  onFocusSampler?: (id: SamplerId) => void;
+  onSeek?: (trial: number) => void;
+  compare?: readonly CompareSamplerId[];
+  onCompareChange?: (next: CompareSamplerId[]) => void;
   trials: readonly TwoParamTrial[];
   proposals: readonly (TwoParamPlayback["proposals"][number] | TwoParamCmaEsProposal | TwoParamGpProposal)[];
   seed: number;
@@ -43,12 +47,13 @@ export const Play3DPerformance = memo(function Play3DPerformance({ trials, propo
   const constrained = flippedTrials ? {
     flippedLabel: filling ? "Filling off" : "Filling on",
     flippedTrials,
-    feasibleCount: `${currentTrials.filter((trial) => trial.feasible).length} / ${trials.length} feasible`,
   } : undefined;
   const currentLabel = sampler === "cmaes" ? samplerDef.label
     : sampler === "gp" ? (gpSettings && gpSettings.startupTrials >= twoParamSettings.count ? "Random only" : "GP")
     : currentRunLabel(proposals.filter((proposal): proposal is TwoParamPlayback["proposals"][number] => "gamma" in proposal.trace.config), startupTrials >= twoParamSettings.count, constrained ? filling : undefined);
-  return <ComparisonPanel trials={currentTrials} currentLabel={currentLabel} currentSampler={sampler} randomTrials={randomTrials} minimum={minimum} relative={false}
+  const showRandom = compare ? compare.includes("random") : true;
+  return <ComparisonPanel showRandom={showRandom} compareControls={compare && onCompareChange ? { page: "play-3d", selected: compare, onChange: onCompareChange, constrained: constraintPreset !== "none" } : undefined} trials={currentTrials} currentLabel={currentLabel} currentSampler={sampler} randomTrials={randomTrials} minimum={minimum} relative={false}
     comparedTrials={comparedTrials?.map(({ id, trials: samples }) => ({ id, trials: asMetricTrials(samples) }))}
+    onFocusSampler={onFocusSampler} onSeek={onSeek}
     approximate={constraintPreset === "none" && objectivePreset === "multimodal"} constrained={constrained} />;
 });

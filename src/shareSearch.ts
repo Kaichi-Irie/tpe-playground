@@ -54,7 +54,11 @@ export function createShareUrl(documentUrl: string, experiment: ShareExperiment,
   const url = new URL(documentUrl);
   url.search = "";
   const finish = (params: URLSearchParams) => {
-    if (experiment.compare?.length) params.set("compare", experiment.compare.join(","));
+    const compare = experiment.compare;
+    if (compare !== undefined) {
+      if (compare.length === 0) params.set("compare", "none");
+      else if (!(compare.length === 1 && compare[0] === "random")) params.set("compare", compare.join(","));
+    }
     url.hash = `${playShareHashes[experiment.page]}?${params}`;
     return url.href;
   };
@@ -187,8 +191,11 @@ function readGpSettings(params: URLSearchParams, trialLimit: number): GpSettings
 }
 
 function readCompare(params: URLSearchParams | null, page: SamplerPage, focus: SamplerId, constrained = false): CompareSamplerId[] {
+  if (!params || !params.has("compare")) return ["random"];
+  const raw = params.get("compare")?.trim() ?? "";
+  if (raw === "" || raw === "none") return [];
   const options = compareOptionsForPage(page, focus).filter((option) => !constrained || option.supportsConstraints);
-  return [...new Set(params?.get("compare")?.split(","))].flatMap((value) => {
+  return [...new Set(raw.split(","))].flatMap((value) => {
     const option = options.find(({ id }) => id === value);
     return option ? [option.id] : [];
   });

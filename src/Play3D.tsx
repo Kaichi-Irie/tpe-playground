@@ -31,7 +31,6 @@ import { buildCmaEsBell, buildCmaEsScene } from "./play3dCmaEsScene";
 import { buildPlay3DCandidateScene } from "./play3dTpeScene";
 import { Play3DConstraintSettings } from "./Play3DConstraintSettings";
 import { usePlayOverlays } from "./usePlayOverlays";
-import { CompareLegend, ComparePicker } from "./ComparePicker";
 import { PlotLegend, type PlotLayerItem } from "./PlotLegend";
 
 export { buildPlay3DCandidateScene, type Play3DCandidateInspectorEntry } from "./play3dTpeScene";
@@ -164,13 +163,13 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
   const randomTrials = useMemo(() => moveTwoParamPlayback(emptyTwoParamPlayback(), twoParamSettings.count, seed, "multivariate", {
     startupTrials: twoParamSettings.count, objectivePreset, constraintPreset,
   }).trials, [seed, objectivePreset, constraintPreset]);
-  const compareRuns = useMemo(() => {
+  const comparedTrials = useMemo(() => {
     const trialsBySampler: Record<CompareSamplerId, readonly TwoParamTrial[]> = {
       tpe: playback.trials, cmaes: cmaEsPlayback.trials, gp: gpPlayback.trials, random: randomTrials,
     };
-    return compare.map((id) => ({ id, trials: trialsBySampler[id].slice(0, step) }));
+    return compare.flatMap((id) => id === "random" ? [] : [{ id, trials: trialsBySampler[id].slice(0, step) }]);
   }, [compare, playback.trials, cmaEsPlayback.trials, gpPlayback.trials, randomTrials, step]);
-  const comparedTrials = compareRuns.flatMap(({ id, trials }) => id === "random" ? [] : [{ id, trials }]);
+  const hasExtraCompare = compare.some((id) => id !== "random");
   // Slider drags and seeks emit many updates per second. Rebuilding the model and
   // scene for each one queued more work than a phone could finish, freezing the
   // page. The deferred copy is rendered at low priority, interrupted by newer
@@ -580,33 +579,10 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
       const floor = projectFloor(nextPoint.x1, nextPoint.x2);
       items.push({ id: "next-trial", kind: "proposal", depth: p.depth + 0.03, x: p.x, y: p.y, floorX: floor.x, floorY: floor.y });
     }
-    const compareSegments: Play3DSceneItem[] = [];
-    const comparePoints: Play3DSceneItem[] = [];
-    if (observationsVisible) for (const { id: sampler, trials } of compareRuns) {
-      const { dashed } = getCompareSampler(sampler);
-      let points: number[] = [];
-      const finishSegment = () => {
-        if (points.length >= 4) compareSegments.push({ id: `compare-${sampler}-segment-${compareSegments.length}`,
-          kind: "compare-segment", sampler, depth: 0, points, dashed });
-        points = [];
-      };
-      trials.forEach((trial, index) => {
-        const p = projectTrial(trial.x1, trial.x2, trial.value);
-        if (isTop && !topLayout.contains(p.x, p.y)) {
-          finishSegment();
-          return;
-        }
-        points.push(p.x, p.y);
-        comparePoints.push({ id: `compare-${sampler}-${trial.id}`, kind: "compare-point", sampler, depth: p.depth, x: p.x, y: p.y,
-          latest: index === trials.length - 1, feasible: trial.violation === 0 });
-      });
-      finishSegment();
-    }
-    const focusScene = isTop ? items
+    return isTop ? items
       : measurePlay3D("merge-sort", () => mergeDepthSorted(objectiveScene, items.sort((a, b) => a.depth - b.depth)));
-    return comparePoints.length ? [...focusScene, ...compareSegments, ...comparePoints] : focusScene;
   // Projection and scaling depend exclusively on these immutable inputs.
-  }), [model, isGp, sceneTrials, preparedGp, view, visible, cmaEsModel, cmaEsSnapshot, cmaEsBell, cmaEsVisible, objectiveVisible, observationsVisible, highlightedGenIds, nextPoint, objectiveView, heightScale, objectiveScene, preparedDensities, candidateScene, isTop, topLayout, topTint, topFields, compareRuns]);
+  }), [model, isGp, sceneTrials, preparedGp, view, visible, cmaEsModel, cmaEsSnapshot, cmaEsBell, cmaEsVisible, objectiveVisible, observationsVisible, highlightedGenIds, nextPoint, objectiveView, heightScale, objectiveScene, preparedDensities, candidateScene, isTop, topLayout, topTint, topFields]);
   // Painted markers live in the canvas; these invisible SVG twins keep trials
   // focusable, labelled and hoverable without adding per-frame paint work.
   const markerTargets = observationsVisible ? sceneTrials.map((trial) => {
@@ -791,10 +767,8 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
       <div className="sampler-toggle" role="group" aria-label="Play 3D sampler">
         {samplersForPage("play-3d").map(({ id, label }) => <button key={id} type="button" aria-pressed={sampler === id} onClick={() => changeSampler(id)}>{label}</button>)}
       </div>
-      <ComparePicker {...overlays.compare} page="play-3d" focus={sampler} selected={compare} constrained={constrained} onChange={changeCompare} />
     </div>
     </div>
-    {compare.length > 0 && <CompareLegend focus={sampler} selected={compare} />}
     <div className="plot-tools">
     {isCmaEs
       ? <PlotLegend ariaLabel="Play 3D plot layers" className="cmaes-legend" items={cmaEsLayers} visible={cmaEsVisible}
@@ -839,7 +813,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
       </span>
     </div>}
     <div className="scene-stage">
-    <Play3DCanvas dimFocus={compare.length > 0} items={scene} floor={isTop ? emptyFloor : floor} viewBox={viewBox} clipRect={isTop ? topClip : undefined} floorOutline={floorOutline} />
+    <Play3DCanvas items={scene} floor={isTop ? emptyFloor : floor} viewBox={viewBox} clipRect={isTop ? topClip : undefined} floorOutline={floorOutline} />
     <svg className={`scene-play-3d${isTop ? " is-top" : ""}${pannable ? " is-pannable" : ""}`} ref={sceneRef} viewBox={sceneBox} style={{ "--chart-zoom": chartZoom } as CSSProperties} role="group" aria-label={isCmaEs ? `Interactive ${isTop ? "top-down" : "3D"} objective and CMA-ES view` : isGp ? `Interactive ${isTop ? "top-down" : "3D"} objective and GP view` : isTop ? "Interactive top-down objective and density contours" : "Interactive 3D landscape and KDE surfaces"} data-guide-target={showRotateGuide || undefined} aria-describedby={showRotateGuide ? `view-help ${guide.textId}` : "view-help"} tabIndex={0}
       onPointerDown={onScenePointerDown} onPointerMove={onScenePointerMove}
       onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}
@@ -935,8 +909,8 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
         </div>
     </ModelSettingsPanel>}
     <details className="performance-monitor" {...overlays.performance}>
-      <summary><span className="performance-caption">Best f(x) <strong title={bestValue}>{bestValue}</strong></span><span>Performance{compare.length > 0 && ` · vs ${compare.length}`} <span aria-hidden="true">⌄</span></span></summary>
-      {overlays.performanceOpen && <Play3DPerformance randomTrials={randomTrials} comparedTrials={comparedTrials} trials={activePlayback.trials} proposals={activePlayback.proposals} seed={seed} objectivePreset={objectivePreset} constraintPreset={constraintPreset} mode={mode} settings={settings} sampler={sampler} cmaEsSettings={cmaEsSettings} gpSettings={gpSettings} />}
+      <summary><span className="performance-caption">Best f(x) <strong title={bestValue}>{bestValue}</strong></span><span>Performance{hasExtraCompare && ` · vs ${compare.length}`} <span aria-hidden="true">⌄</span></span></summary>
+      {overlays.performanceOpen && <Play3DPerformance compare={compare} onCompareChange={changeCompare} onFocusSampler={changeSampler} onSeek={moveTo} randomTrials={randomTrials} comparedTrials={comparedTrials} trials={activePlayback.trials} proposals={activePlayback.proposals} seed={seed} objectivePreset={objectivePreset} constraintPreset={constraintPreset} mode={mode} settings={settings} sampler={sampler} cmaEsSettings={cmaEsSettings} gpSettings={gpSettings} />}
     </details>
   </section>;
 }
