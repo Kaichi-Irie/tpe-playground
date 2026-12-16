@@ -87,3 +87,12 @@ Each Play 2D objective is shifted by a constant so its minimum is 1. The compari
 Play 3D switches between multivariate joint kernels and univariate independent axes. Switching keeps observations and historical proposal settings; future proposals use the new mode.
 
 Play 3D includes Multimodal, Quadratic, and Rosenbrock objectives; changing the objective or choosing Settings → New seed restarts the search. New seed draws an integer from 0 to 99. Good fraction, bandwidth, weights, prior weight, startup trials, and candidate count preserve observations and change future proposals. Objective contours overlay a faint translucent surface. Linear height preserves relative function heights; optional Log1p height expands the valley bottom without changing optimization. Rosenbrock contours are computed directly from its level-curve equation to resolve the narrow valley. The diamond marks the optimum, numerically estimated for Multimodal. Performance compares against reproducible random search using absolute best-so-far gaps and average regret, supporting objectives with zero minima.
+
+## GP fit lifetime
+
+Each Play view keeps one conditioned GP for the current observation array,
+objective, kernel, noise, length scale and length-scale rule. Replace the
+array when observations change. Acquisition, β, ξ and the startup threshold
+can change independently. `withScoring` shares the training factors while
+giving the scored model the same snapshot and proposal provenance as a fresh
+fit. Play 2D also keeps the posterior draws for its grid and sample seed.

@@ -2,6 +2,9 @@ import type { ResolvedGpConfig } from "./model/gp/types";
 
 export type GpSettings = ResolvedGpConfig;
 
+export type GpTrainingSettings = Pick<GpSettings, "kernel" | "noise" | "lengthScaleRule" | "lengthScale">;
+export type GpScoringSettings = Omit<GpSettings, keyof GpTrainingSettings>;
+
 export const gpLengthScaleRange = { min: 0.2, max: 6, step: 0.05 };
 export const gpBetaRange = { min: 0, max: 4, step: 0.1 };
 export const gpXiRange = { min: 0, max: 0.5, step: 0.01 };

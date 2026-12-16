@@ -1,4 +1,4 @@
-import { gpDefaults, type GpSettings } from "./gpSettings";
+import { gpDefaults, type GpSettings, type GpTrainingSettings, type GpScoringSettings } from "./gpSettings";
 import { fitGp, proposeGp } from "./model/gp/engine";
 import type { FittedGpModel, GpPrediction, GpProposalTrace } from "./model/gp/types";
 import { advanceHistory } from "./model/history";
@@ -52,8 +52,22 @@ export function buildTwoParamGpView(
   settings: GpSettings,
   objectivePreset?: TwoParamObjectivePreset,
 ) {
+  return prepareTwoParamGpView(trials, settings, objectivePreset)(settings);
+}
+
+export function prepareTwoParamGpView(
+  trials: readonly TwoParamTrial[], training: GpTrainingSettings, objectivePreset?: TwoParamObjectivePreset,
+) {
+  const trained = trials.length > 0 ? fitGp(twoParamProblem, twoParamObservations(trials), training) : null;
+  return (scoring: GpScoringSettings) => twoParamGpView(
+    trials, trained?.withScoring(scoring) ?? null, training.lengthScale, objectivePreset,
+  );
+}
+
+function twoParamGpView(
+  trials: readonly TwoParamTrial[], fitted: FittedGpModel | null, lengthScale: number, objectivePreset?: TwoParamObjectivePreset,
+) {
   const objective = getTwoParamObjective(objectivePreset);
-  const fitted = trials.length > 0 ? fitGp(twoParamProblem, twoParamObservations(trials), settings) : null;
   const evaluate = (x1: number, x2: number): GridPoint => ({
     x1, x2, objective: objective.evaluate(x1, x2),
     ...(fitted?.predict([{ x1, x2 }])[0] ?? { mean: 0, std: 0, acquisition: 0 }),
@@ -77,7 +91,7 @@ export function buildTwoParamGpView(
   }
   return {
     trials, fitted, hasModel: fitted !== null, evaluate,
-    resolvedLengthScale: fitted?.snapshot.resolvedLengthScale ?? settings.lengthScale,
+    resolvedLengthScale: fitted?.snapshot.resolvedLengthScale ?? lengthScale,
     get grid() { return getVisualization().grid; },
     get scales() { return getVisualization().scales; },
   };

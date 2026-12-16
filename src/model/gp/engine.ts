@@ -288,8 +288,9 @@ function expectedImprovement(improvement: number, std: number): number {
 
 function modelRuntime(
   snapshot: GpSnapshot,
-  { lower, alpha }: ReturnType<typeof factorTrainingMatrix>,
+  fit: ReturnType<typeof factorTrainingMatrix>,
 ): FittedGpModel {
+  const { lower, alpha } = fit;
   const { problem, config, observations, resolvedLengthScale, yMean, yStd, bestValue } = snapshot;
   const { parameters } = problem;
   const direction = problem.directions[0] === "minimize" ? 1 : -1;
@@ -320,6 +321,20 @@ function modelRuntime(
 
   return Object.freeze<FittedGpModel>({
     snapshot,
+    // Conditioning belongs to the fit; acquisition settings only change scoring and provenance.
+    withScoring(settings) {
+      const { beta, xi, acquisition, startupTrials } = settings;
+      if (beta === undefined || xi === undefined || acquisition === undefined || startupTrials === undefined) {
+        throw new Error("Invalid GP scoring settings.");
+      }
+      const nextConfig = resolveGpConfig(problem, { ...config, beta, xi, acquisition, startupTrials });
+      const nextSnapshot: GpSnapshot = freezeData({
+        ...snapshot,
+        config: nextConfig,
+        id: dataKey(["gp", problem, nextConfig, snapshot.historyKey]),
+      });
+      return modelRuntime(nextSnapshot, fit);
+    },
     predict(points) {
       return points.map((point) => evaluate(pointCoordinates(point, parameters)).prediction);
     },

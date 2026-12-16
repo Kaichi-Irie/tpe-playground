@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Observation, Point, Problem } from "../types";
 import { historyKeyFor } from "../provenance";
 import { sampleUniformPoint } from "../validation";
 import { defaultGpLengthScale, fitGp, proposeGp, resolveGpConfig, restoreGpModel } from "./engine";
 import { buildKernelMatrix, euclideanDistance, kernelValue } from "./kernels";
+import * as linalg from "./linalg";
 import type { GpSnapshot } from "./types";
 
 const box: Problem = {
@@ -140,6 +141,41 @@ describe("GP kernels and posterior", () => {
 
 describe("GP acquisitions and posterior draws", () => {
   const training = [observation(0, 0, -1), observation(1, 1, 2)];
+
+  it.each(["ucb", "ei"] as const)("reuses conditioning for %s scoring with fresh-fit provenance", (acquisition) => {
+    const input = [
+      { id: 0, params: { x: 0, y: -1 }, objectives: [-1], constraints: [] },
+      { id: 1, params: { x: 1, y: 2 }, objectives: [2], constraints: [] },
+    ];
+    const points = [{ x: -2, y: 1 }, { x: 0.5, y: -2 }, { x: 3, y: 0 }];
+    const spy = vi.spyOn(linalg, "choleskyDecompose");
+    try {
+      const fitted = fitGp(box2D, input);
+      const initialCount = spy.mock.calls.length;
+      expect(initialCount).toBeGreaterThan(1);
+      const settings = { ...fitted.snapshot.config, beta: 4, xi: 0.3, acquisition, startupTrials: 3, noise: 99 };
+      const rescored = fitted.withScoring(settings);
+      const chained = rescored.withScoring(settings);
+      expect(spy).toHaveBeenCalledTimes(initialCount);
+      const fresh = fitGp(box2D, input, { ...settings, noise: fitted.snapshot.config.noise });
+      expect(rescored.snapshot).toEqual(fresh.snapshot);
+      expect(Object.isFrozen(rescored.snapshot.config)).toBe(true);
+      expect(chained.snapshot).toEqual(fresh.snapshot);
+      expect(rescored.predict(points)).toEqual(fresh.predict(points));
+      expect(rescored.samplePosterior(points, 3, 42)).toEqual(fresh.samplePosterior(points, 3, 42));
+      expect(rescored.propose(42)).toEqual(fresh.propose(42));
+      const restored = restoreGpModel(JSON.parse(JSON.stringify(fitted.snapshot))).withScoring(settings);
+      expect(restored.snapshot).toEqual(fresh.snapshot);
+      expect(restored.predict(points)).toEqual(fresh.predict(points));
+      expect(restored.propose(42)).toEqual(fresh.propose(42));
+      expect(restored.samplePosterior(points, 3, 42)).toEqual(fresh.samplePosterior(points, 3, 42));
+      for (const invalid of [{ beta: -1 }, { xi: NaN }, { acquisition: "other" }, { startupTrials: 0 }]) {
+        expect(() => fitted.withScoring({ ...settings, ...invalid } as typeof settings)).toThrow(/Invalid GP/);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
 
   it.each([box, box2D])("keeps predictions, proposals and seeded draws stable when interleaved for $id", (problem) => {
     const input = problem === box ? training : [
