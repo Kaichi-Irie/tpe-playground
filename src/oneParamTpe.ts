@@ -1,7 +1,7 @@
 import { validateBandwidthRule, type BandwidthRule } from "./model/tpe/bandwidth";
 import { fitTpe, proposeTpe } from "./model/tpe/engine";
 import { rankSplit, validateWeightStrategy } from "./model/tpe/partition";
-import { evaluateField } from "./model/tpe/visualization";
+import { createFieldEvaluator } from "./model/tpe/visualization";
 import type { ProposalTrace, TpeConfig, WeightStrategy } from "./model/tpe/types";
 import { getObjective, type ObjectivePreset } from "./objectives";
 import { domain, oneParamObservations, oneParamProblem, trialLimit, type Trial } from "./oneParamProblem";
@@ -42,8 +42,21 @@ export function buildOneParamView(trials: readonly Trial[], grid: readonly numbe
   const partition = fitted.snapshot.partition;
   if (partition.kind !== "single-objective") throw new Error("A one-parameter search requires an unconstrained partition.");
   const byId = new Map(trials.map((t) => [t.id, t]));
-  const field = (field: "good-density" | "bad-density" | "log-ratio") => evaluateField(fitted, { field, axes: ["x"], points: grid.map((x) => ({ x })), projection: { kind: "full" } }).values;
-  return { trials, fitted, good: partition.good.map((m) => byId.get(m.trialId)!), bad: partition.bad.map((m) => byId.get(m.trialId)!), threshold: partition.threshold, goodWeights: partition.good.map((m) => m.weight), badWeights: partition.bad.map((m) => m.weight), acquisition: field("log-ratio"), goodDensity: field("good-density"), badDensity: field("bad-density") };
+  const evaluate = createFieldEvaluator(fitted, { axes: ["x"], projection: { kind: "full" } });
+  const goodDensity: number[] = [], badDensity: number[] = [], acquisition: number[] = [];
+  for (const x of grid) {
+    const fields = evaluate({ x });
+    goodDensity.push(fields["good-density"]);
+    badDensity.push(fields["bad-density"]);
+    acquisition.push(fields["log-ratio"]);
+  }
+  return {
+    trials, fitted, threshold: partition.threshold, acquisition, goodDensity, badDensity,
+    good: partition.good.map((m) => byId.get(m.trialId)!),
+    bad: partition.bad.map((m) => byId.get(m.trialId)!),
+    goodWeights: partition.good.map((m) => m.weight),
+    badWeights: partition.bad.map((m) => m.weight),
+  };
 }
 
 function validateSearchConfig(config: SearchConfig): void {

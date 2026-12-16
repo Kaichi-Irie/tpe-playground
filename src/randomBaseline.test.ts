@@ -1,9 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { randomTwoParamTrials } from "./randomBaseline";
+import { defaults, runSearch, trialLimit } from "./oneParamTpe";
+import { objectivePresets, type ObjectivePreset } from "./objectives";
+import { randomOneParamTrials, randomTwoParamTrials } from "./randomBaseline";
 import { twoParamConstraintPresets, type TwoParamConstraintPreset } from "./twoParamConstraints";
 import { emptyTwoParamPlayback, moveTwoParamPlayback, twoParamObjectivePresets, twoParamTrialLimit, type TwoParamObjectivePreset } from "./twoParamTpe";
 
 describe("random baselines", () => {
+  it("matches startup-only one-parameter playback for every objective", () => {
+    for (const seed of [0, 42]) {
+      for (const objectivePreset of Object.keys(objectivePresets) as ObjectivePreset[]) {
+        const reference = runSearch(seed, trialLimit, 0, { ...defaults, startupTrials: trialLimit, objectivePreset });
+        expect(randomOneParamTrials(seed, objectivePreset)).toEqual(reference.trials);
+      }
+    }
+  });
+
   it("matches startup-only two-parameter playback for every objective and constraint", () => {
     for (const seed of [0, 42]) {
       for (const objectivePreset of Object.keys(twoParamObjectivePresets) as TwoParamObjectivePreset[]) {

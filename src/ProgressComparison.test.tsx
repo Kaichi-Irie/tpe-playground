@@ -65,3 +65,29 @@ it("places comparison controls inside the panel when supplied", () => {
   expect(html).toContain('class="compare-chip"');
   expect(html).not.toContain("Random search");
 });
+
+it("skips both chart and random sampling when closed, and sampling when Random is off", () => {
+  const props = { trials: [], randomOnly: false, seed: -1, objectivePreset: "multimodal" } as const;
+  expect(renderToStaticMarkup(<ProgressComparison {...props} active={false} />)).toBe("");
+  expect(renderToStaticMarkup(<ProgressComparison {...props} compare={[]} />)).toContain("Best so far");
+  expect(() => renderToStaticMarkup(<ProgressComparison {...props} />)).toThrow("Invalid seed.");
+});
+
+it("renders a synchronized comparison with no results before evaluation", () => {
+  const html = renderToStaticMarkup(<ProgressComparison trials={[]} randomOnly={false} seed={42} objectivePreset="multimodal" />);
+  expect(html).toContain("Best so far");
+  expect(html).toContain("Random search");
+  expect(html).not.toContain("evaluations each");
+  expect(html).toContain("Play or step forward");
+  expect(html).toContain("to compare progress.");
+  expect(html).toContain("Average regret");
+  expect(html).not.toContain("Curated");
+  expect(html).not.toContain("selected for");
+  expect(html).not.toContain("Comparison scale");
+  expect(html).toContain("Comparison metric");
+  expect(html).not.toContain("Absolute error because");
+  expect(html).toContain('aria-label="About Best so far"');
+  expect(html).toContain("Lower is better");
+  expect(html).not.toContain("Comparison setup");
+  expect(html).not.toContain("About this metric");
+});
