@@ -44,7 +44,7 @@ it("moves a colliding label sideways when it cannot rise near the top", () => {
   expect(labels.map(([, x, y]) => [x, y])).toEqual([["100", "-12"], ["80", "-12"]]);
 });
 
-it("only scales the visible bandwidth endpoint and inspection probe", () => {
+it("skips the bandwidth endpoint and probe x coordinates outside their stages", () => {
   const sx = vi.fn((x: number) => 100 + x * 10);
   renderToStaticMarkup(<svg><LabDensityLane {...props} sx={sx} /></svg>);
   expect(sx.mock.calls.filter(([x]) => x === 1)).toHaveLength(1);
@@ -71,12 +71,12 @@ it("preserves focus, click and keyboard handling on kernel hit targets", () => {
   expect(hit.props.tabIndex).toBe(0);
 });
 
-it.each([4, 5, 7, 8])("retains stage %i visibility and targets", (stage) => {
+it.each([3, 4, 5, 7, 8])("retains stage %i visibility and targets", (stage) => {
   const html = renderToStaticMarkup(<svg><LabDensityLane {...props} stage={stage} /></svg>);
   expect(html.includes('class="journey-kernel-hit"')).toBe(stage === 4 || stage === 5);
   expect(html.includes('class="journey-bandwidth"')).toBe(stage === 4);
   expect(html.includes('class="journey-inspection-probe"')).toBe(stage === 7);
-  expect(html).toContain(`aria-hidden="${stage === 8}"`);
+  expect(html).toContain(`<g class="journey-good" opacity="1" aria-hidden="${stage < 4 || stage === 8}"`);
 });
 
 it.each([["good", -20], ["bad", -30]] as const)("places the %s probe at its density", (kind, y) => {

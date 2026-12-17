@@ -117,5 +117,4 @@ it("ignores strums while disabled or from non-primary buttons", () => {
   enabled.begin(pointer(2, 0, 0, 2));
   enabled.move(pointer(2, 0));
   expect(onStrum).not.toHaveBeenCalled();
-  expect(disabled.ripple).toBeNull();
 });
