@@ -33,7 +33,11 @@ so Play 3D can explain why playback is disabled and offer recovery.
 
 ## Delivery order
 
-Steps 1–4, observation layout in step 5 and the first part of step 6 are implemented. Keep each subsequent change independently reviewable and reversible.
+Steps 1–4 and the first part of step 6 are implemented. Step 5 now separates
+[tutorial behavior](../src/useLabGuide.ts), [observation layout](../src/labObservationLayout.ts)
+and [candidate rendering](../src/LabCandidateLayer.tsx). Observation controls
+and density lane markup still live in the page. Keep each subsequent change
+independently reviewable and reversible.
 Keep behavior fixes and performance experiments in separate diffs. Steps 3–5
 can proceed independently of the Play work.
 

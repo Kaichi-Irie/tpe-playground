@@ -1,3 +1,5 @@
+import type { LabLesson } from "./labLesson";
+
 export type LabHintId = "gamma" | "bandwidth" | "prior" | "weights" | "candidates";
 
 interface LabHint {
@@ -107,6 +109,70 @@ export function nextLabGuide(context: GuideContext, seen: ReadonlySet<LabHintId>
 
   const control = nextHint(context, seen);
   return control ? { kind: "control", id: control } as const : null;
+}
+
+type LabGuide = NonNullable<ReturnType<typeof nextLabGuide>>;
+
+/** Guide inputs derived from committed lesson progress. A paused guide keeps its place in the sequence. */
+export function lessonGuideContext({ intro, stage, settings, round }: LabLesson, visible: boolean): GuideContext {
+  const candidateCount = settings.candidates;
+  return {
+    stage,
+    taskPending: !intro && ((stage === 1 && !round.initialComplete) || (stage === 4 && !round.allKernels) || (stage === 6 && round.drawn < candidateCount)),
+    paused: !visible || intro,
+    initialComplete: round.initialComplete,
+    splitConfirmed: round.splitConfirmed,
+    chosenCount: round.chosen.length,
+    placedCount: round.placed.length,
+    drawnCount: Math.min(round.drawn, candidateCount),
+    candidateCount,
+  };
+}
+
+interface LabGuideView {
+  activeHint: LabHintId | null;
+  activeTask: LabTaskGuideId | null;
+  /** Control hints first say what to touch, then what the parameter means once it is used. */
+  phase: "action" | "meaning";
+  message: string | undefined;
+  announcement: string;
+  region: keyof typeof labGuidePlacements | undefined;
+}
+
+/** Text and target region for the displayed guide. */
+export function describeLabGuide(guide: LabGuide | null, used: ReadonlySet<LabHintId>, drawnCount: number): LabGuideView {
+  const activeHint = guide?.kind === "control" ? guide.id : null;
+  const activeTask = guide?.kind === "task" ? guide.id : null;
+  const hint = activeHint ? labHints[activeHint] : null;
+  const phase = activeHint && used.has(activeHint) ? "meaning" : "action";
+  const message = activeTask === "sample" && drawnCount > 0
+    ? "Select the die to roll again, or choose Roll rest."
+    : activeTask ? taskGuides[activeTask].action : hint?.[phase];
+  const announcement = activeTask ? taskGuides[activeTask].announcement
+    : hint ? phase === "meaning" ? hint.meaning : `Hint available for ${hint.label}.` : "";
+  const region = activeTask ? activeTask === "sample" ? "task" : "plot" : activeHint ? "control" : undefined;
+  return { activeHint, activeTask, phase, message, announcement, region };
+}
+
+/** Control hints displayed during one stage. */
+export interface ShownHints {
+  stage: number;
+  ids: ReadonlySet<LabHintId>;
+}
+
+/** Records a displayed hint. Entering another stage first retires every hint shown in the previous one. */
+export function recordShownHint(shown: ShownHints, stage: number, displayed: LabHintId | null): { shown: ShownHints; retired: LabHintId[] } {
+  if (shown.stage !== stage) {
+    return { shown: { stage, ids: new Set(displayed ? [displayed] : []) }, retired: [...shown.ids] };
+  }
+  if (!displayed || shown.ids.has(displayed)) return { shown, retired: [] };
+  return { shown: { stage, ids: new Set([...shown.ids, displayed]) }, retired: [] };
+}
+
+/** Adds ids to a set, keeping the original set when nothing changes. */
+export function withIds<T>(current: ReadonlySet<T>, ids: Iterable<T>): ReadonlySet<T> {
+  const next = new Set([...current, ...ids]);
+  return next.size === current.size ? current : next;
 }
 
 const storageKey = "tpe-lab-hints-seen";

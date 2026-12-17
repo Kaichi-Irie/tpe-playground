@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clearSeenHints, completedTaskGuides, guidePlacement, hintsForStage, labHintIds, loadSeenHints, nextHint, nextLabGuide, saveSeenHints, taskGuideIds, type GuideContext, type LabHintId, type LabTaskGuideId } from "./labHints";
+import { fixedExample } from "./explanation";
+import { clearSeenHints, completedTaskGuides, describeLabGuide, guidePlacement, hintsForStage, labHintIds, lessonGuideContext, loadSeenHints, nextHint, nextLabGuide, recordShownHint, saveSeenHints, taskGuideIds, withIds, type GuideContext, type LabHintId, type LabTaskGuideId } from "./labHints";
+import { createLesson, jumpToLessonStage } from "./labLesson";
 
 const storageKey = "tpe-lab-hints-seen";
 
@@ -146,5 +148,85 @@ describe("Lab guide priority and milestones", () => {
     expect(guide({ stage: 5 }, [], ["prior"])).toEqual({ kind: "control", id: "weights" });
     expect(guide({ initialComplete: true }, ["split"])).toBeNull();
     expect(guide({ initialComplete: true })).toEqual({ kind: "task", id: "split" });
+  });
+});
+
+describe("Lab guide derivation and lifecycle", () => {
+  it("derives guide inputs from lesson progress and pauses outside the visible lesson", () => {
+    const intro = createLesson(fixedExample, 0);
+    expect(lessonGuideContext(intro, true)).toMatchObject({ stage: 0, paused: true, taskPending: false });
+    const sample = createLesson(fixedExample, 6);
+    const context = lessonGuideContext({ ...sample, round: { ...sample.round, drawn: 0 } }, true);
+    expect(context).toMatchObject({ stage: 6, paused: false, taskPending: true, drawnCount: 0 });
+    expect(lessonGuideContext(sample, false)).toMatchObject({ paused: true, taskPending: true });
+    expect(nextLabGuide(lessonGuideContext(sample, false), new Set(), new Set())).toBeNull();
+    expect(nextLabGuide(context, new Set(), new Set())).toEqual({ kind: "task", id: "sample" });
+  });
+
+  it("caps drawn candidates at the current candidate count", () => {
+    const sample = createLesson(fixedExample, 6);
+    const shrunk = { ...sample, settings: { ...sample.settings, candidates: 2 }, round: { ...sample.round, drawn: 5 } };
+    expect(lessonGuideContext(shrunk, true)).toMatchObject({ drawnCount: 2, candidateCount: 2, taskPending: false });
+  });
+
+  it("completes the tasks a stage jump satisfies", () => {
+    const lesson = jumpToLessonStage(createLesson(fixedExample, 1), 5);
+    const context = lessonGuideContext(lesson, true);
+    expect(completedTaskGuides(context)).toEqual(["observe", "split"]);
+    // Kernels were revealed by the jump, so their task never resurfaces on the way back.
+    expect(nextLabGuide({ ...context, stage: 4 }, new Set(), new Set(completedTaskGuides(context)))).toEqual({ kind: "control", id: "bandwidth" });
+  });
+
+  it("describes a control hint as an action, then its meaning after use", () => {
+    const hint = { kind: "control", id: "gamma" } as const;
+    expect(describeLabGuide(hint, new Set(), 0)).toEqual({
+      activeHint: "gamma", activeTask: null, phase: "action", region: "control",
+      message: "Drag the Good fraction slider to move the Good/Bad line.", announcement: "Hint available for Good fraction.",
+    });
+    expect(describeLabGuide(hint, new Set(["gamma"]), 0)).toMatchObject({
+      phase: "meaning", message: expect.stringContaining("γ sets"), announcement: expect.stringContaining("γ sets"),
+    });
+  });
+
+  it("places task guides by region and updates the Sample message after the first roll", () => {
+    expect(describeLabGuide({ kind: "task", id: "observe" }, new Set(), 0)).toMatchObject({ activeTask: "observe", region: "plot" });
+    expect(describeLabGuide({ kind: "task", id: "sample" }, new Set(), 0)).toMatchObject({ region: "task", message: "Select Roll the dice to sample a candidate." });
+    expect(describeLabGuide({ kind: "task", id: "sample" }, new Set(), 1).message).toBe("Select the die to roll again, or choose Roll rest.");
+    expect(describeLabGuide(null, new Set(), 0)).toEqual({
+      activeHint: null, activeTask: null, phase: "action", message: undefined, announcement: "", region: undefined,
+    });
+  });
+
+  it("retires the previous stage's displayed hints before recording one at the new stage", () => {
+    let record = recordShownHint({ stage: 5, ids: new Set() }, 5, "prior");
+    expect(record.retired).toEqual([]);
+    record = recordShownHint(record.shown, 5, "weights");
+    expect([...record.shown.ids]).toEqual(["prior", "weights"]);
+    const moved = recordShownHint(record.shown, 6, null);
+    expect(moved.retired).toEqual(["prior", "weights"]);
+    expect(moved.shown).toEqual({ stage: 6, ids: new Set() });
+    const jumped = recordShownHint(record.shown, 7, "candidates");
+    expect(jumped.retired).toEqual(["prior", "weights"]);
+    expect(jumped.shown).toEqual({ stage: 7, ids: new Set(["candidates"]) });
+  });
+
+  it("keeps the same record when nothing new is shown", () => {
+    const shown = { stage: 2, ids: new Set<LabHintId>(["gamma"]) };
+    expect(recordShownHint(shown, 2, "gamma").shown).toBe(shown);
+    expect(recordShownHint(shown, 2, null).shown).toBe(shown);
+  });
+
+  it("lets a stage's hint appear once its predecessor stage hints are retired", () => {
+    const retired = recordShownHint({ stage: 2, ids: new Set(["gamma"]) }, 4, null).retired;
+    const seen = withIds(new Set<LabHintId>(), retired);
+    const context = { ...lessonGuideContext(createLesson(fixedExample, 5), true), stage: 4 };
+    expect(nextLabGuide(context, seen, new Set())).toEqual({ kind: "control", id: "bandwidth" });
+    expect(nextLabGuide({ ...context, stage: 2 }, seen, new Set())).toBeNull();
+  });
+
+  it("keeps set identity when ids are already present", () => {
+    const current = new Set<LabHintId>(["gamma"]);
+    expect(withIds(current, ["gamma"])).toBe(current);
+    expect(withIds(current, ["prior"])).toEqual(new Set(["gamma", "prior"]));
   });
 });
