@@ -7,6 +7,10 @@ const minHeight = 440;
 
 export const densityPriorLabelOffset = 36;
 
+export function trialSubscript(id: number) {
+  return Array.from(String(id), (digit) => "₀₁₂₃₄₅₆₇₈₉"[Number(digit)]).join("");
+}
+
 export function labBottomInset(position: number, typeScale: number) {
   const priorInset = densityPriorLabelOffset + 12;
   const sampleInset = 34;

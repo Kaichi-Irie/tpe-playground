@@ -12,9 +12,10 @@ import { splitTrials } from "./oneParamTpe";
 import type { LabAudio } from "./labAudio";
 import { useLabAudio } from "./useLabAudio";
 import { computeSplitPreview, didSplitPreviewChange, type SplitPreview } from "./labSplitPreview";
-import { createStrumState, startStrum, stepStrum, endStrum, type StrumDot, type StrumState } from "./labStrum";
+import { useLabStrum } from "./useLabStrum";
+import LabObservations from "./LabObservations";
 import LabSoundControls from "./LabSoundControls";
-import { clamp, ease, mix, densityPriorLabelOffset, labBottomInset, labLayout, pointStyle } from "./labLayout";
+import { clamp, ease, mix, densityPriorLabelOffset, labBottomInset, labLayout } from "./labLayout";
 import { getObservationFacts, overlaps, placeObservationLabels, projectObservations, type PlotBounds } from "./labObservationLayout";
 import { journeyStops, labStageNames, stepperStops } from "./labStages";
 import { advanceRound, changeLessonPreset, changeLessonSettings, chooseInitialInput, createLesson, jumpToLessonStage, restartLesson, startLesson, stepLesson, type LabRound } from "./labLesson";
@@ -132,8 +133,6 @@ export default function StepExplanation({
   const [inputX, setInputX] = useState(0);
   const [splitPreview, setSplitPreview] = useState<SplitPreview | null>(null);
   const splitPreviewRef = useRef<SplitPreview | null>(null);
-  const strumRef = useRef<StrumState>(createStrumState());
-  const [strummedDot, setStrummedDot] = useState<{ id: number; key: number } | null>(null);
   useEffect(() => {
     if (intro || stage !== 4 || placed.length < 3 || allKernels) return;
     const timer = window.setTimeout(() => { preserveLessonFocus(); updateRound(() => ({ allKernels: true })); setFocused(null); }, 1000);
@@ -214,17 +213,10 @@ export default function StepExplanation({
   useEffect(() => {
     if (!splitTarget || animating) clearSplitPreview();
   }, [splitTarget, animating]);
-  useEffect(() => {
-    strumRef.current = createStrumState();
-    setStrummedDot(null);
-  }, [stage, strummable]);
   const lessonExample = useMemo(() => ({ ...presetExample, trials: history }), [presetExample, history]);
   const data = useMemo(() => buildExplanation(lessonExample, settings), [lessonExample, settings]);
   const metrics = useMemo(() => getCandidateMetrics(data), [data]);
   const observationFacts = useMemo(() => getObservationFacts(history, data.group), [history, data.group]);
-  const strumDots: StrumDot[] = strummable ? observationFacts.map(({ trial, good }) => ({
-    id: trial.id, x: sx(trial.x), y: good ? goodBase : badBase,
-  })) : [];
   const previewY = splitPreview === null ? 0 : sy(splitPreview.threshold);
   const previewLabel = splitPreview === null ? "" : `Good ${splitPreview.goodCount} · Bad ${splitPreview.badCount}`;
   const previewPillWidth = (16 + 6.5 * previewLabel.length) * ui;
@@ -350,26 +342,6 @@ export default function StepExplanation({
     setInputX(value);
     setPredictionBatchKey(null);
     setFocused(count);
-  }
-  function strumAt(event: PointerEvent<SVGElement>) {
-    if (!strummable || strumRef.current.pointerId !== event.pointerId) return;
-    const point = clientToPlot(canvas.ref.current, event.clientX, event.clientY);
-    if (!point) return;
-    const { state, triggeredId } = stepStrum(strumRef.current, event.pointerId, point, strumDots, 24 * screenScale);
-    strumRef.current = state;
-    if (triggeredId === null) return;
-    placeKernel(triggeredId);
-    setStrummedDot((current) => ({ id: triggeredId, key: (current?.key ?? 0) + 1 }));
-  }
-  function beginKernelStrum(event: PointerEvent<SVGGElement>) {
-    if (!strummable || event.button !== 0 || strumRef.current.pointerId !== null) return;
-    event.preventDefault();
-    strumRef.current = startStrum(strumRef.current, event.pointerId);
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    strumAt(event);
-  }
-  function finishKernelStrum(event: PointerEvent<SVGSVGElement>) {
-    strumRef.current = endStrum(strumRef.current, event.pointerId);
   }
   function placeKernel(id: number) {
     setFocused(id);
@@ -556,36 +528,14 @@ export default function StepExplanation({
     evaluation, kernelPicking, screenScale,
   });
   const observationLabels = placeObservationLabels(observations, W, H, ui);
+  // Strum targets reuse each projected observation's lane base, in history order.
+  const strum = useLabStrum({
+    enabled: strummable, stage, hitRadius: 24 * screenScale,
+    dots: strummable ? observations.map(({ trial, x, base }) => ({ id: trial.id, x, y: base })) : [],
+    toPlot: (clientX, clientY) => clientToPlot(canvas.ref.current, clientX, clientY),
+    onStrum: placeKernel,
+  });
 
-  function renderObservation({ trial, good, base, observed, x, y, visibleRadius }: typeof observations[number]) {
-    const color = p < 1 ? "var(--acquisition)" : `color-mix(in srgb, var(--${good ? "good" : "bad"}) ${clamp(p - 1) * 100}%, var(--neutral-point))`;
-    const label = observationLabels.get(trial.id);
-    const guided = guidedTrial === trial.id;
-    return <g key={trial.id} data-observation={trial.id} aria-hidden={observed === 0} style={{ ...pointStyle(x, y - base, color, observed === 0 ? 0 : !guided && focused !== null && focused !== trial.id ? 0.3 : 1), pointerEvents: observed === 0 ? "none" : undefined }}>
-      <g className="journey-observation-control" data-strummable={strummable || undefined}
-        data-guide-target={guided || undefined} aria-describedby={guided ? labHintElementId : undefined}
-        tabIndex={observed === 0 ? -1 : 0} role="button" aria-label={`Observation at x ${trial.x.toFixed(1)}${p >= 1 ? `, f(x) ${trial.y.toFixed(1)}` : ""}`}
-        onMouseEnter={() => setFocused(trial.id)} onMouseLeave={() => setFocused(null)} onFocus={() => setFocused(trial.id)} onBlur={() => setFocused(null)}
-        onPointerDown={strummable ? beginKernelStrum : undefined}
-        onClick={(event) => { if (animating) return; if (!strummable || event.detail === 0) placeKernel(trial.id); }}
-        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); placeKernel(trial.id); } }}>
-        {(kernelPicking || strummable) && <circle className="journey-observation-hit" r={22 * screenScale} />}
-        <circle r={visibleRadius} className="journey-observation" />
-        <title>{p < 1 ? `x = ${trial.x.toFixed(1)}` : `x = ${trial.x.toFixed(1)}, f(x) = ${trial.y.toFixed(1)}`}</title>
-      </g>
-      {strummable && strummedDot?.id === trial.id && <circle key={strummedDot.key} className="journey-strum-ripple"
-        r={visibleRadius} pointerEvents="none" aria-hidden="true" />}
-      {label && <text className="journey-point-index" x={label.dx} y={label.dy} textAnchor={label.dx < 0 ? "end" : undefined}>{trial.id}</text>}
-      {guided && <circle className="journey-guide-ring" r={visibleRadius + 6 * screenScale} aria-hidden="true" />}
-      {((p < 1 && observed > 0 && observed < 1) || (stage === 1 && focused === trial.id)) && <g className="journey-query-result">
-        <line x1="0" x2="0" y1="0" y2={bottom - y} />
-        {observed > 0.65 && <>
-          <line x1="0" x2={(left - x) * clamp((observed - 0.65) / 0.25)} y1="0" y2="0" />
-          <text x={left - x + 8} y="-12">{`y${String(trial.id).split("").map((digit) => "₀₁₂₃₄₅₆₇₈₉"[Number(digit)]).join("")} = ${trial.y.toFixed(1)}`}</text>
-        </>}
-      </g>}
-    </g>;
-  }
 
   return <>{intro && <LabIntro trials={presetExample.trials} nextX={nextTrial.x} objectivePreset={preset}
     onObjectiveChange={selectPreset} onExplore={startLab} />}
@@ -651,13 +601,13 @@ export default function StepExplanation({
       {soundState === "error" && <p className="lab-sound-prompt-error" role="alert">Sound unavailable. Try again.</p>}
     </div>}
     <svg ref={canvas.ref} onPointerMove={(event) => {
-      strumAt(event);
+      strum.move(event);
       if (intro || stage !== 1 || initialComplete) return;
       const point = clientToPlot(event.currentTarget, event.clientX, event.clientY);
       if (!point) return;
       setInputX(Math.round(Math.max(-5, Math.min(5, (point.x - left) / (right - left) * 10 - 5)) * 10) / 10);
-    }} onPointerUp={finishKernelStrum} onPointerCancel={finishKernelStrum} onLostPointerCapture={finishKernelStrum}
-      onPointerLeave={finishKernelStrum} onClickCapture={(event) => {
+    }} onPointerUp={strum.finish} onPointerCancel={strum.finish} onLostPointerCapture={strum.finish}
+      onPointerLeave={strum.finish} onClickCapture={(event) => {
       if (!animating) return;
       event.preventDefault();
       event.stopPropagation();
@@ -789,7 +739,9 @@ export default function StepExplanation({
               <circle cx={sx(active.params.x)} cy={base - Math.exp(row === 0 ? active.logL : active.logG) * densityScale} r="4" fill="currentColor" />
             </g>}
             </g>
-            {observations.map((observation) => observation.good === (kind === "good") ? renderObservation(observation) : null)}
+            <LabObservations observations={observations} lane={kind} labels={observationLabels} layout={layout} p={p} stage={stage}
+              focused={focused} guidedTrial={guidedTrial} kernelPicking={kernelPicking} animating={animating} strum={strum}
+              onFocus={setFocused} onActivate={placeKernel} />
           </g>;
         })}
       <LabCandidateLayer data={data} settings={settings} nextTrial={nextTrial}
