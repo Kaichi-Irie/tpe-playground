@@ -33,13 +33,12 @@ so Play 3D can explain why playback is disabled and offer recovery.
 
 ## Delivery order
 
-Steps 1–4 and the first part of step 6 are implemented. Step 5 now separates
-[tutorial behavior](../src/useLabGuide.ts), [observation layout](../src/labObservationLayout.ts)
-and [candidate rendering](../src/LabCandidateLayer.tsx). Observation controls
-and density lane markup still live in the page. Keep each subsequent change
-independently reviewable and reversible.
-Keep behavior fixes and performance experiments in separate diffs. Steps 3–5
-can proceed independently of the Play work.
+Steps 1–5 and the first part of step 6 are implemented. The TPE lesson now composes
+[tutorial behavior](../src/useLabGuide.ts), [observation controls](../src/LabObservations.tsx),
+[density lanes](../src/LabDensityLane.tsx) and [candidate rendering](../src/LabCandidateLayer.tsx).
+Both lanes share [one canvas gesture](../src/useLabStrum.ts) and [one label layout](../src/labObservationLayout.ts).
+Keep each subsequent change independently reviewable and reversible.
+Keep behavior fixes and performance experiments in separate diffs.
 
 1. **[Extract Play 2D search](../src/usePlay2DSearch.ts).** Add the page-level preview test first. Keep GP preparation and single-step advancement together to preserve trial array identity.
 2. **[Separate Play 2D geometry](../src/play2dPaths.ts).** Move `plotLine`, `posteriorPath` and band construction into pure helpers. Test exact rounding, reversed lower bounds, endpoint tangents and empty inputs. Keep scale functions stable across inspection. Move SVG into a plot component only after checking which handlers the tests access.
