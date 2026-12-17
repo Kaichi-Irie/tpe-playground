@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { buildExplanation, explanationDefaults, fixedExample } from "./explanation";
 import {
-  createPredictionState, describeSettingDelta, explainPrediction, getCandidateMetrics,
+  createPredictionState, describeSettingDelta, enterPredictionStage, explainPrediction, getCandidateMetrics,
   resetPredictions, skipPrediction, startChoosePrediction, submitPrediction,
 } from "./labPrediction";
 
@@ -54,6 +54,26 @@ it("reveals on skip without affecting any prediction statistics", () => {
   const skipped = skipPrediction(Object.freeze(fresh));
   expect(skipped).toEqual({ ...fresh, phase: "revealed" });
   expect(startChoosePrediction(skipped)).toEqual(fresh);
+});
+
+it("commits Evaluate as a skip for the current batch and preserves real verdicts", () => {
+  const initial = createPredictionState();
+  const direct = enterPredictionStage(initial, false, 8);
+  expect(direct).toEqual({ ...initial, phase: "revealed" });
+  expect(enterPredictionStage(direct, true, 7)).toBe(direct);
+  expect(submitPrediction(direct, 0, 0)).toBe(direct);
+
+  const choose = enterPredictionStage(initial, false, 7);
+  const evaluated = enterPredictionStage(choose, true, 8);
+  expect(enterPredictionStage(evaluated, true, 7)).toBe(evaluated);
+  expect(submitPrediction(evaluated, 0, 0)).toBe(evaluated);
+
+  const hit = submitPrediction(initial, 1, 1);
+  expect(enterPredictionStage(hit, true, 8)).toBe(hit);
+  const nextBatch = enterPredictionStage(hit, false, 7);
+  expect(nextBatch).toEqual({ ...hit, phase: "predicting", guessedIndex: null });
+  expect(submitPrediction(nextBatch, 0, 0).attempts).toBe(2);
+  expect(enterPredictionStage(hit, false, 8)).toEqual({ ...hit, phase: "revealed", guessedIndex: null });
 });
 
 it("explains hits and both ways another candidate can beat a guess", () => {

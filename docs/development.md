@@ -62,7 +62,8 @@ The site's References section links to the papers behind the current single-obje
 
 - [App](../src/App.tsx) owns routing and theme. Play 2D and the Lab stay mounted after the first visit. Leaving Play 3D ends its run.
 - [Play 2D](../src/Play2D.tsx) and [Play 3D](../src/Play3D.tsx) compose the plots, settings and guides. Their [2D](../src/usePlay2DSearch.ts) and [3D](../src/usePlay3DSearch.ts) search hooks own playback, sampler changes and cancellation. Both use [staged seeks](../src/seekPlayback.ts) to publish histories together.
-- [StepExplanation](../src/StepExplanation.tsx) coordinates the current TPE lesson. The [lesson model](../src/explanation.ts) derives the split, kernels and candidates from the same engine as Play 2D.
+- [StepExplanation](../src/StepExplanation.tsx) coordinates interactions, focus, audio and animation for the TPE lesson. [Lesson transitions](../src/labLesson.ts) own history, round progress and stage prerequisites. [Prediction](../src/labPrediction.ts) handles guesses and skips.
+- The [lesson model](../src/explanation.ts) derives the split, kernels and candidates from the same engine as Play 2D. [Observation layout](../src/labObservationLayout.ts) matches trials to kernels once per fit, then projects points and places labels for each frame.
 - [Comparison metrics](../src/comparison.ts) feed the [performance panel](../src/ProgressComparison.tsx) and [interactive plot](../src/ProgressPlot.tsx).
 - [src/model/](../src/model/): shared numerical engine, model snapshots, proposal traces and field evaluation
 - [src/oneParamTpe.ts](../src/oneParamTpe.ts) and [src/twoParamTpe.ts](../src/twoParamTpe.ts): one- and two-parameter adapters for the common engine

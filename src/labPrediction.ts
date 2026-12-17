@@ -65,6 +65,13 @@ export function skipPrediction(state: PredictionState): PredictionState {
   return { ...state, phase: "revealed", guessedIndex: null };
 }
 
+// Evaluate exposes the winner. Returning to Choose can inspect it, but cannot score it.
+// Preserve identity on repeat renders of the same batch and stage.
+export function enterPredictionStage(state: PredictionState, sameBatch: boolean, stage: 7 | 8): PredictionState {
+  const current = sameBatch ? state : startChoosePrediction(state);
+  return stage === 8 ? skipPrediction(current) : current;
+}
+
 export function resetPredictions(): PredictionState {
   return createPredictionState();
 }

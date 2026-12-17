@@ -1,31 +1,33 @@
 import { alphaGestureHandlers } from "./alphaGesture";
 import { createPortal } from "react-dom";
-import { useCallback, useEffect, useEffectEvent, useId, useMemo, useReducer, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { acquisitionPlot, completeInitialInputs, buildExplanation, exampleFor, explanationCandidateLimit, explanationDefaults, explanationGrid, fixedExample, evaluateExplanation, splitAtThreshold, fractionForCount, type ExplanationExample, type ExplanationSettings } from "./explanation";
+import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { acquisitionPlot, buildExplanation, exampleFor, explanationCandidateLimit, explanationGrid, fixedExample, evaluateExplanation, splitAtThreshold, fractionForCount, type ExplanationExample, type ExplanationSettings } from "./explanation";
 import { getObjective, type ObjectivePreset } from "./objectives";
 import "./step-explanation.css";
 import { samplingReducer } from "./labSampling";
 import LabIntro from "./LabIntro";
 import LabObjectivePicker from "./LabObjectivePicker";
 import LabStepper from "./LabStepper";
-import { splitTrials, type Trial } from "./oneParamTpe";
+import { splitTrials } from "./oneParamTpe";
 import type { LabAudio } from "./labAudio";
 import { useLabAudio } from "./useLabAudio";
 import { computeSplitPreview, didSplitPreviewChange, type SplitPreview } from "./labSplitPreview";
 import { createStrumState, startStrum, stepStrum, endStrum, type StrumDot, type StrumState } from "./labStrum";
 import LabSoundControls from "./LabSoundControls";
 import { clamp, ease, mix, densityPriorLabelOffset, labBottomInset, labLayout } from "./labLayout";
-import { journeyStops, labStageNames, prerequisitesFor, stepperStops } from "./labStages";
+import { getObservationFacts, overlaps, placeObservationLabels, projectObservations, type PlotBounds } from "./labObservationLayout";
+import { journeyStops, labStageNames, stepperStops } from "./labStages";
+import { advanceRound, changeLessonPreset, changeLessonSettings, chooseInitialInput, createLesson, jumpToLessonStage, restartLesson, startLesson, stepLesson, type LabRound } from "./labLesson";
 import { labHashForStage } from "./shareSearch";
 import { usePlotSize } from "./usePlotSize";
 import { useLabDensityPlot } from "./useLabDensityPlot";
 import { clearSeenHints, completedTaskGuides, guidePlacement, labHintIds, labHints, loadSeenHints, nextLabGuide, saveSeenHints, taskGuideIds, taskGuides, type LabHintId, type LabTaskGuideId } from "./labHints";
 import LabHintBubble, { labHintElementId } from "./LabHintBubble";
 import LabChooseChallenge from "./LabChooseChallenge";
-import { createPredictionState, describeSettingDelta, getCandidateMetrics, resetPredictions, skipPrediction, startChoosePrediction, submitPrediction } from "./labPrediction";
+import { createPredictionState, describeSettingDelta, enterPredictionStage, getCandidateMetrics, resetPredictions, skipPrediction, submitPrediction } from "./labPrediction";
 import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
-import { createProgressState, reduceProgress, type LabEvent } from "./labMissions";
+import { reduceProgress, type LabEvent } from "./labMissions";
 import { LabNewBestBadge, LabProgressHud } from "./LabProgressHud";
 import LabStageFormula, { JourneyMath, weightMath } from "./LabStageFormula";
 
@@ -35,17 +37,6 @@ function clientToPlot(svg: SVGSVGElement | null, clientX: number, clientY: numbe
 }
 
 const compactLabQuery = "(max-width: 800px)";
-
-interface PlotBounds {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
-
-function overlaps(a: PlotBounds, b: PlotBounds) {
-  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-}
 
 // Keep the canvas mounted. All geometry follows one reversible playhead.
 function usePlayhead(target: number, replay: number, preview: boolean) {
@@ -116,19 +107,20 @@ export default function StepExplanation({
   stageNavigation?: number;
 }) {
   const requestedStage = stepperStops.find((stop) => stop === initialStage);
-  const [startingStage] = useState(requestedStage ?? 0);
-  const startingPrerequisites = prerequisitesFor(startingStage);
-  const [preset, setPreset] = useState(example.objectivePreset);
+  const [lesson, setLesson] = useState(() => createLesson(example, requestedStage ?? 0));
+  const { preset, intro, stage, history, historyVersion, progress, settings } = lesson;
+  const { chosen, autoShown, initialComplete, splitConfirmed, placed, allKernels, drawn } = lesson.round;
+  const updateRound = useCallback((update: (round: LabRound) => Partial<LabRound>) => {
+    setLesson((current) => ({ ...current, round: { ...current.round, ...update(current.round) } }));
+  }, []);
   const presetExample = useMemo(() => preset === example.objectivePreset ? example : exampleFor(preset), [example, preset]);
   const { audio, soundState, toggleSound: toggleAudio, resetSoundState } = useLabAudio(visible);
   const sectionRef = useRef<HTMLElement>(null);
   const soundPromptRef = useRef<HTMLDivElement>(null);
   const [soundPromptDismissed, setSoundPromptDismissed] = useState(false);
-  const [intro, setIntro] = useState(startingStage === 0);
   useEffect(() => {
     if (!intro) sectionRef.current?.focus({ preventScroll: true });
   }, [intro]);
-  const [stage, setStage] = useState(startingStage);
   const [prediction, setPrediction] = useState(createPredictionState);
   const [predictionBatchKey, setPredictionBatchKey] = useState<string | null>(null);
   const [sensitivity, setSensitivity] = useState<{ message: string } | null>(null);
@@ -137,33 +129,28 @@ export default function StepExplanation({
     const timer = window.setTimeout(() => setSensitivity(null), 3500);
     return () => window.clearTimeout(timer);
   }, [sensitivity]);
-  const [chosen, setChosen] = useState<number[]>([]);
-  const [autoShown, setAutoShown] = useState(0);
   const [inputX, setInputX] = useState(0);
-  const [initialComplete, setInitialComplete] = useState(startingPrerequisites.completeInitial);
-  const [splitConfirmed, setSplitConfirmed] = useState(startingPrerequisites.confirmSplit);
   const [splitPreview, setSplitPreview] = useState<SplitPreview | null>(null);
   const splitPreviewRef = useRef<SplitPreview | null>(null);
   const strumRef = useRef<StrumState>(createStrumState());
   const [strummedDot, setStrummedDot] = useState<{ id: number; key: number } | null>(null);
-  const [placed, setPlaced] = useState<number[]>([]);
-  const [allKernels, setAllKernels] = useState(startingPrerequisites.revealAllKernels);
-  // Preserve the sampled prefix when M temporarily hides some candidates.
-  const [drawn, dispatchSampling] = useReducer(samplingReducer, startingPrerequisites.revealAllCandidates ? explanationDefaults.candidates : 0);
   useEffect(() => {
     if (intro || stage !== 4 || placed.length < 3 || allKernels) return;
-    const timer = window.setTimeout(() => { preserveLessonFocus(); setAllKernels(true); setFocused(null); }, 1000);
+    const timer = window.setTimeout(() => { preserveLessonFocus(); updateRound(() => ({ allKernels: true })); setFocused(null); }, 1000);
     return () => window.clearTimeout(timer);
-  }, [intro, stage, placed.length, allKernels]);
+  }, [intro, stage, placed.length, allKernels, updateRound]);
   useEffect(() => {
     if (intro || chosen.length !== 3 || initialComplete) return;
     const timer = window.setTimeout(() => {
-      setAutoShown((count) => count + 1);
+      updateRound((round) => ({
+        autoShown: round.autoShown + 1,
+        initialComplete: round.initialComplete || round.autoShown === 6,
+      }));
       setFocused(null);
-      if (autoShown === 6) { preserveLessonFocus(); setInitialComplete(true); }
+      if (autoShown === 6) preserveLessonFocus();
     }, 300);
     return () => window.clearTimeout(timer);
-  }, [intro, chosen.length, initialComplete, autoShown]);
+  }, [intro, chosen.length, initialComplete, autoShown, updateRound]);
   const [replay, setReplay] = useState(0);
   const lastStageRequest = useRef({ requestedStage, stageNavigation });
   const followStageLink = useEffectEvent((targetStage: number) => jumpToStage(targetStage, false));
@@ -194,19 +181,21 @@ export default function StepExplanation({
   }, [visible, stage]);
   useEffect(() => { setSeenHints(loadSeenHints()); }, []);
   const { position: p, jump } = usePlayhead(stage, replay, intro);
-  const [history, setHistory] = useState(() => [...presetExample.trials]);
-  const [historyVersion, setHistoryVersion] = useState(0);
-  const [progress, setProgress] = useState(() => createProgressState(history));
   const { round: rounds, bestY: currentBestY } = progress;
-  const emitLabEvent = useCallback((event: LabEvent, context?: Parameters<typeof reduceProgress>[2]) => {
-    setProgress((current) => reduceProgress(current, event, context));
+  const emitLabEvent = useCallback((event: LabEvent) => {
+    setLesson((current) => {
+      const progress = reduceProgress(current.progress, event);
+      return progress === current.progress ? current : { ...current, progress };
+    });
   }, []);
   const playedNewBest = useRef<number | null>(null);
-  const [settings, setSettings] = useState(explanationDefaults);
   const batchKey = `${historyVersion}:${rounds}:${preset}:${settings.seed}:${settings.candidates}:${settings.gamma}:${settings.bandwidth}:${settings.priorWeight}:${settings.weights}`;
-  if (stage === 7 && predictionBatchKey !== batchKey) {
-    setPredictionBatchKey(batchKey);
-    setPrediction(startChoosePrediction);
+  if (stage === 7 || stage === 8) {
+    const next = enterPredictionStage(prediction, predictionBatchKey === batchKey, stage);
+    if (next !== prediction) {
+      setPredictionBatchKey(batchKey);
+      setPrediction(next);
+    }
   }
   const acquisitionRevealed = stage === 0 || stage === 8
     || (stage >= 6 && predictionBatchKey === batchKey && prediction.phase === "revealed");
@@ -241,9 +230,9 @@ export default function StepExplanation({
   const lessonExample = useMemo(() => ({ ...presetExample, trials: history }), [presetExample, history]);
   const data = useMemo(() => buildExplanation(lessonExample, settings), [lessonExample, settings]);
   const metrics = useMemo(() => getCandidateMetrics(data), [data]);
-  const goodIds = new Set(data.partition.good.map((t) => t.trialId));
-  const strumDots: StrumDot[] = strummable ? history.map((trial) => ({
-    id: trial.id, x: sx(trial.x), y: goodIds.has(trial.id) ? goodBase : badBase,
+  const observationFacts = useMemo(() => getObservationFacts(history, data.group), [history, data.group]);
+  const strumDots: StrumDot[] = strummable ? observationFacts.map(({ trial, good }) => ({
+    id: trial.id, x: sx(trial.x), y: good ? goodBase : badBase,
   })) : [];
   const previewY = splitPreview === null ? 0 : sy(splitPreview.threshold);
   const previewLabel = splitPreview === null ? "" : `Good ${splitPreview.goodCount} · Bad ${splitPreview.badCount}`;
@@ -405,7 +394,7 @@ export default function StepExplanation({
   }
   function confirmSplit(goodCount = data.partition.good.length) {
     clearSplitPreview();
-    setSplitConfirmed(true);
+    updateRound(() => ({ splitConfirmed: true }));
     preserveGuideFocus();
     setFocused(null);
     setSoundPromptDismissed(true);
@@ -414,8 +403,7 @@ export default function StepExplanation({
   }
   function applySplit(value: number) {
     const { gamma } = splitAtThreshold(history, value);
-    setSettings((current) => ({ ...current, gamma }));
-    emitLabEvent({ type: "settingsChanged", patch: { gamma } });
+    setLesson((current) => changeLessonSettings(current, { gamma }));
     // The tap target persists in Split, so keyboard focus stays on the grid.
     confirmSplit(splitTrials(history, gamma).good.length);
   }
@@ -452,15 +440,12 @@ export default function StepExplanation({
     if (intro || stage !== 1 || initialComplete || chosen.length >= 3) return;
     const value = Math.round(Math.max(-5, Math.min(5, x)) * 10) / 10;
     if (chosen.includes(value)) return;
-    const inputs = [...chosen, value];
-    if (inputs.length === 3) preserveGuideFocus();
-    setChosen(inputs); setInputX(value);
-    const trials = completeInitialInputs(inputs, preset);
-    setHistory(trials);
-    setHistoryVersion((version) => version + 1);
+    const count = chosen.length + 1;
+    if (count === 3) preserveGuideFocus();
+    setLesson((current) => chooseInitialInput(current, value));
+    setInputX(value);
     setPredictionBatchKey(null);
-    setProgress((current) => ({ ...createProgressState(trials), completedMissions: current.completedMissions }));
-    setFocused(inputs.length);
+    setFocused(count);
   }
   function strumAt(event: PointerEvent<SVGElement>) {
     if (!strummable || strumRef.current.pointerId !== event.pointerId) return;
@@ -488,44 +473,35 @@ export default function StepExplanation({
     audio.play("kernel", history.find((trial) => trial.id === id)?.x);
     if (stage === 4 && !allKernels && !placed.includes(id)) {
       if (placed.length === 2) preserveGuideFocus();
-      setPlaced((current) => current.includes(id) ? current : [...current, id]);
+      updateRound((round) => ({ placed: round.placed.includes(id) ? round.placed : [...round.placed, id] }));
     }
   }
   function enterStage(nextStage: number) {
     if (nextStage === stage) return;
     setSensitivity(null);
-    setStage(nextStage);
-    emitLabEvent({ type: "stageEntered", stage: nextStage });
+    setLesson((current) => stepLesson(current, nextStage));
   }
   function jumpToStage(targetStage: number, animate = true) {
     if (targetStage === stage) {
       if (!animate || animating) jump(stage);
       return;
     }
-    const prerequisites = prerequisitesFor(targetStage);
-    if (prerequisites.completeInitial) setInitialComplete(true);
-    if (prerequisites.confirmSplit) setSplitConfirmed(true);
-    if (prerequisites.revealAllKernels) setAllKernels(true);
-    if (prerequisites.revealAllCandidates) dispatchSampling({ type: "rollRest", limit: settings.candidates });
     preserveLessonFocus();
     setFocused(null);
     setInspected(null);
-    setIntro(false);
     const targetIndex = journeyStops.findIndex((stop) => stop === targetStage);
     const currentIndex = journeyStops.findIndex((stop) => stop === stage);
     if (!animate) jump(targetStage);
     else if (Math.abs(targetIndex - currentIndex) > 1) jump(journeyStops[targetIndex - 1]);
-    enterStage(targetStage);
+    setSensitivity(null);
+    setLesson((current) => jumpToLessonStage(current, targetStage));
   }
   function startLab() {
     sectionRef.current?.focus({ preventScroll: true });
-    emitLabEvent({ type: "lessonStarted", preset }, { trials: presetExample.trials });
-    setIntro(false); enterStage(1); jump(1);
-    setHistory([...presetExample.trials]);
-    setHistoryVersion((version) => version + 1);
+    setLesson((current) => startLesson(current, presetExample));
+    jump(1);
     setPredictionBatchKey(null);
     setSensitivity(null);
-    setChosen([]); setAutoShown(0); setInitialComplete(true); setPlaced([]); setAllKernels(false); dispatchSampling({ type: "reset" });
     setFocused(null); setInspected(null);
   }
   function dismissSoundPrompt() {
@@ -540,7 +516,6 @@ export default function StepExplanation({
   function change(patch: Partial<ExplanationSettings>) {
     if (intro || controlDisabled) return;
     const nextSettings = { ...settings, ...patch };
-    setSettings((current) => ({ ...current, ...patch }));
     const includeWinner = stage >= 6 && acquisitionRevealed && nextSettings.candidates === settings.candidates;
     const priorChanged = patch.priorWeight !== undefined && patch.priorWeight !== settings.priorWeight;
     const buildNext = priorChanged || (patch.seed === undefined && includeWinner);
@@ -581,11 +556,9 @@ export default function StepExplanation({
     if (patch.gamma !== undefined && patch.gamma !== settings.gamma) audio.adjustSplit(nextGoodCount, goodCount);
     if (patch.priorWeight !== undefined && patch.priorWeight !== settings.priorWeight) audio.play("alpha", patch.priorWeight);
     setInspected(null);
-    if (patch.seed !== undefined) dispatchSampling({ type: "reset", revealed: stage === 7 ? settings.candidates : 0 });
-    else if (patch.candidates !== undefined) dispatchSampling({ type: "resize", limit: patch.candidates, reveal: stage === 7 });
     const winnerShifted = priorChanged &&
       Math.abs(next.candidates[next.selectedIndex].params.x - data.candidates[data.selectedIndex].params.x) >= 0.05;
-    emitLabEvent({ type: "settingsChanged", patch }, { winnerShifted });
+    setLesson((current) => changeLessonSettings(current, patch, winnerShifted));
   }
   function activateCandidate(index: number) {
     if (animating) return;
@@ -608,7 +581,7 @@ export default function StepExplanation({
     const action = { type: rest ? "rollRest" : "roll", limit: settings.candidates } as const;
     const next = samplingReducer(drawn, action);
     if (next === settings.candidates) preserveLessonFocus();
-    dispatchSampling(action);
+    updateRound(() => ({ drawn: next }));
     audio.play("sample");
     setInspected(next - 1);
     for (let index = visibleDrawn; index < next; index++) {
@@ -632,24 +605,13 @@ export default function StepExplanation({
     if (stage === 1 && initialComplete && direction > 0) return;
     if (rounds === 0 && (animating || (direction > 0 && taskPending))) return;
     if (stage === 6 && direction > 0) finishTasks(["sample"]);
-    if (rounds > 0 && direction > 0) {
-      if (stage === 4) setAllKernels(true);
-      if (stage === 6) dispatchSampling({ type: "resize", limit: settings.candidates, reveal: true });
-      if (stage === 1 && !initialComplete) {
-        setHistory(completeInitialInputs(chosen, preset));
-        setInitialComplete(true);
-      }
-    }
     preserveLessonFocus();
     setInspected(null);
     if (stage === 8 && direction === 1) {
       skipTutorial();
-      setHistory((current) => [...current, nextTrial]);
-      setHistoryVersion((version) => version + 1);
-      emitLabEvent({ type: "trialEvaluated", trial: nextTrial });
-      setSplitConfirmed(false);
-      dispatchSampling({ type: "reset" }); setPlaced([]); setAllKernels(false);
-      jump(1); enterStage(1);
+      setLesson((current) => advanceRound(current, nextTrial));
+      setSensitivity(null);
+      jump(1);
     } else {
       const stop = journeyStops.findIndex((entry) => entry === stage);
       enterStage(journeyStops[Math.max(0, Math.min(journeyStops.length - 1, stop + direction))]);
@@ -659,34 +621,21 @@ export default function StepExplanation({
     if (intro || stage === 0 || animating || (taskPending && stage !== 4)) return;
     preserveLessonFocus();
     setFocused(null); setInspected(null);
-    if (stage === 4) { setPlaced([]); setAllKernels(false); }
+    if (stage === 4) updateRound(() => ({ placed: [], allKernels: false }));
     jump(journeyStops[journeyStops.findIndex((entry) => entry === stage) - 1]); setReplay((value) => value + 1);
   }
   function selectPreset(nextPreset: ObjectivePreset) {
     if (nextPreset === preset) return;
     audio.stop();
     const nextExample = nextPreset === example.objectivePreset ? example : exampleFor(nextPreset);
-    setPreset(nextPreset);
-    setHistory([...nextExample.trials]);
-    setHistoryVersion((version) => version + 1);
+    setLesson((current) => changeLessonPreset(current, nextExample));
     setPredictionBatchKey(null);
     setSensitivity(null);
-    setChosen([]);
-    setAutoShown(0);
     setInputX(0);
-    setPlaced([]);
-    setAllKernels(false);
     setFocused(null);
     setInspected(null);
-    dispatchSampling({ type: "reset" });
-    setSplitConfirmed(false);
-    setInitialComplete(true);
     playedNewBest.current = null;
-    if (!intro) {
-      jump(1);
-      enterStage(1);
-    }
-    emitLabEvent({ type: "lessonReset", preset: nextPreset }, { trials: nextExample.trials });
+    if (!intro) jump(1);
   }
   function restart() {
     audio.stop();
@@ -695,13 +644,9 @@ export default function StepExplanation({
     setPrediction(resetPredictions());
     setPredictionBatchKey(null);
     setSensitivity(null);
-    setSplitConfirmed(false);
-    setIntro(true); setChosen([]); setAutoShown(0); setInitialComplete(false); setPlaced([]); setAllKernels(false); dispatchSampling({ type: "reset" });
-    setPreset(example.objectivePreset);
-    setHistory([...example.trials]); setHistoryVersion((version) => version + 1); setSettings(explanationDefaults);
+    setLesson((current) => restartLesson(current, example));
     playedNewBest.current = null;
-    emitLabEvent({ type: "lessonReset", preset: example.objectivePreset }, { trials: example.trials, resetReason: "restart" });
-    setFocused(null); setInspected(null); jump(0); enterStage(0); setReplay((v) => v + 1);
+    setFocused(null); setInspected(null); jump(0); setReplay((v) => v + 1);
   }
   const pointStyle = (x: number, y: number, color: string, opacity = 1): CSSProperties => ({
     transform: `translate(${x}px, ${y}px)`, color, opacity,
@@ -709,42 +654,11 @@ export default function StepExplanation({
   });
   const controlDisabled = animating || stage === 8;
 
-  const observations = history.map((trial, i) => {
-    const good = goodIds.has(trial.id);
-    const base = good ? goodBase : badBase;
-    const observed = observationProgress(i);
-    const x = sx(trial.x);
-    let y = sy(trial.y);
-    if (p < 1) y = mix(bottom, y, ease(clamp((observed - 0.15) / 0.5)));
-    y = mix(y, base, project);
-    const kernel = data.group[good ? "good" : "bad"].kernels.find((k) => k.source.kind === "observation" && k.source.trialId === trial.id)!;
-    const radius = mix(5.5, 3.5 + Math.sqrt(kernel.mixtureWeight) * 9, clamp(p - 4) * (1 - evaluation));
-    const visibleRadius = kernelPicking ? Math.max(radius, 9 * screenScale) : radius;
-    return { trial, good, base, observed, x, y, visibleRadius };
+  const observations = projectObservations({
+    facts: observationFacts, goodBase, badBase, observationProgress, sx, sy, p, bottom, project,
+    evaluation, kernelPicking, screenScale,
   });
-  const visibleObservations = observations.filter(({ observed }) => observed > 0);
-  // Use projected SVG positions and screen-scaled text bounds, including across density lanes.
-  const occupied: PlotBounds[] = visibleObservations.map(({ x, y, visibleRadius }) => ({
-    left: x - visibleRadius, right: x + visibleRadius, top: y - visibleRadius, bottom: y + visibleRadius,
-  }));
-  const observationLabels = new Map(visibleObservations.map(({ trial, x, y, visibleRadius }) => {
-    const width = (7 * String(trial.id).length + 4) * ui;
-    const gap = Math.max(10 * ui, visibleRadius + 4 * ui);
-    const above = Math.max(9 * ui, visibleRadius + 3 * ui);
-    const below = visibleRadius + 12 * ui;
-    const positions = [
-      [gap, -above], [-gap, -above], [gap, below], [-gap, below],
-      [gap, -above - 14 * ui], [-gap, -above - 14 * ui],
-      [gap, below + 14 * ui], [-gap, below + 14 * ui],
-    ].map(([dx, dy]) => ({
-      dx, dy, left: x + dx - (dx < 0 ? width : 0), right: x + dx + (dx > 0 ? width : 0),
-      top: y + dy - 11 * ui, bottom: y + dy + 3 * ui,
-    }));
-    const inPlot = positions.filter((label) => label.left >= 0 && label.right <= W && label.top >= 0 && label.bottom <= H);
-    const label = inPlot.find((position) => !occupied.some((bounds) => overlaps(position, bounds))) ?? inPlot[0] ?? positions[0];
-    occupied.push(label);
-    return [trial.id, label];
-  }));
+  const observationLabels = placeObservationLabels(observations, W, H, ui);
 
   function renderObservation({ trial, good, base, observed, x, y, visibleRadius }: typeof observations[number]) {
     const color = p < 1 ? "var(--acquisition)" : `color-mix(in srgb, var(--${good ? "good" : "bad"}) ${clamp(p - 1) * 100}%, var(--neutral-point))`;
