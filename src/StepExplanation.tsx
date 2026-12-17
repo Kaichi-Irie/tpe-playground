@@ -562,17 +562,21 @@ export default function StepExplanation({
     setSettings((current) => ({ ...current, ...patch }));
     const includeWinner = stage >= 6 && acquisitionRevealed && nextSettings.candidates === settings.candidates;
     const priorChanged = patch.priorWeight !== undefined && patch.priorWeight !== settings.priorWeight;
-    const next = priorChanged || (patch.seed === undefined && (patch.gamma !== undefined || includeWinner))
+    const buildNext = priorChanged || (patch.seed === undefined && includeWinner);
+    const next = buildNext
       ? buildExplanation(lessonExample, nextSettings) : data;
+    const goodCount = data.partition.good.length;
+    const nextGoodCount = buildNext ? next.partition.good.length
+      : patch.gamma !== undefined ? splitTrials(history, patch.gamma).good.length : goodCount;
     if (patch.seed === undefined) {
       const winner = next.candidates[next.selectedIndex];
       const delta = describeSettingDelta({
-        goodCount: data.partition.good.length,
+        goodCount,
         totalCount: history.length,
         candidateCount: settings.candidates,
         winner: includeWinner ? metrics[data.selectedIndex] : undefined,
       }, {
-        goodCount: next.partition.good.length,
+        goodCount: nextGoodCount,
         totalCount: history.length,
         candidateCount: nextSettings.candidates,
         winner: includeWinner ? { x: winner.params.x, ratio: Math.exp(winner.score) } : undefined,
@@ -593,7 +597,7 @@ export default function StepExplanation({
       setSensitivity(null);
     }
     if (patch.bandwidth !== undefined && patch.bandwidth !== settings.bandwidth && (allKernels || placed.length > 0)) audio.play("bandwidth", patch.bandwidth);
-    if (patch.gamma !== undefined && patch.gamma !== settings.gamma) audio.adjustSplit(splitTrials(history, patch.gamma).good.length, splitTrials(history, settings.gamma).good.length);
+    if (patch.gamma !== undefined && patch.gamma !== settings.gamma) audio.adjustSplit(nextGoodCount, goodCount);
     if (patch.priorWeight !== undefined && patch.priorWeight !== settings.priorWeight) audio.play("alpha", patch.priorWeight);
     setInspected(null);
     if (patch.seed !== undefined) dispatchSampling({ type: "reset", revealed: stage === 7 ? settings.candidates : 0 });

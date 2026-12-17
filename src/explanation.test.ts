@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { acquisitionPlot, completeInitialInputs, buildExplanation, exampleFor, explanationDefaults, explanationGrid, fixedExample, kernelContribution, kernelStackBases, splitAtThreshold } from "./explanation";
 import { getObjective } from "./objectives";
+import { splitTrials } from "./oneParamTpe";
 
 describe("interactive explanation", () => {
   it("evaluates the same ten inputs for each objective preset", () => {
@@ -115,6 +116,21 @@ it("maps tapped heights to the optimizer's good group across repeated rounds", (
       const model = buildExplanation({ ...fixedExample, trials }, { ...explanationDefaults, gamma: split.gamma });
       expect(model.partition.good).toHaveLength(value < 0 ? 1 : length - 1);
       expect(model.partition.bad.length).toBeGreaterThan(0);
+    }
+  }
+});
+
+it("matches direct split counts to explanation counts at rank boundaries, including ties", () => {
+  for (const ys of [[0, 1, 2, 3, 4], [0, 1, 1, 1, 2]]) {
+    const trials = ys.map((y, index) => ({ id: index + 1, x: index - 2, y }));
+    for (let rank = 0; rank <= trials.length; rank++) {
+      for (const offset of [-1e-8, 0, 1e-8]) {
+        const gamma = rank / trials.length + offset;
+        if (gamma <= 0 || gamma >= 1) continue;
+        const direct = splitTrials(trials, gamma);
+        const explanation = buildExplanation({ ...fixedExample, trials }, { ...explanationDefaults, gamma });
+        expect(direct.good.length).toBe(explanation.partition.good.length);
+      }
     }
   }
 });
