@@ -33,7 +33,7 @@ so Play 3D can explain why playback is disabled and offer recovery.
 
 ## Delivery order
 
-Steps 1–3 and the first part of step 6 are implemented. Keep each subsequent change independently reviewable and reversible.
+Steps 1–4, observation layout in step 5 and the first part of step 6 are implemented. Keep each subsequent change independently reviewable and reversible.
 Keep behavior fixes and performance experiments in separate diffs. Steps 3–5
 can proceed independently of the Play work.
 
@@ -87,7 +87,8 @@ for this revision.
 
 - **Before Lab extraction.** In `StepExplanation.change`, a gamma-only edit in Split builds an explanation for immediate feedback, sorts twice for sound and builds the explanation again during render. Use the current partition count and one `splitTrials(history, gamma)` result for both feedback and sound. Leave the full fit to render. Preserve winner-dependent paths, especially the prior mission. Check arrow keys, slider, ties, count boundaries, announcements and sound. Avoid inventing a second rounding rule.
 - **During comparison cleanup.** In best-gap mode, reuse each best-so-far array for the scoreboard and gap calculation. Preserve finite-value checks and the positive-minimum guard for relative values. Avoid repeated slicing when a series is already the displayed prefix. Test rewind, an unavailable alternate run and a prefix with no feasible trial.
-- **After extraction, if measured.** Profile a foreground pointer sweep over the open Performance panel. Separate axis and path computation from inspection if they dominate. Keep the hover fraction because a stationary pointer must track the rescaled axis across trial 10 → 11. For Lab animation, consider indexing observation kernels by trial ID if profiling shows repeated lookups matter. Skip extra maps for small histories unless justified.
+- **During Lab layout extraction.** [Observation layout](../src/labObservationLayout.ts) indexes kernels by trial ID when the model changes. Each animation frame projects the resulting list in history order. A local projection probe with 100 observations and an unchanged fit took about 0.061 ms per frame before extraction and 0.001 ms afterward. With 10 observations the difference was about 0.001 ms. These timings exclude label placement, rendering and model updates.
+- **After extraction, if measured.** Profile a foreground pointer sweep over the open Performance panel. Separate axis and path computation from inspection if they dominate. Keep the hover fraction because a stationary pointer must track the rescaled axis across trial 10 → 11.
 - **Leave intact.** GP training versus scoring reuse, the shared prediction lattice, worker cancellation, hidden 3D layers, canvas rendering, deferred scenes and Lab density sampling already have dedicated paths. No additional worker, global cache or renderer rewrite is proposed.
 
 ### Repeating the measurements
@@ -95,6 +96,7 @@ for this revision.
 - Run `npm ci` and `npm run bench:model` for the two grid rows. See [the benchmark protocol](../benchmarks/README.md) for the 200-observation, seed-42, 31 × 31 fixture and browser scenarios.
 - For the Lab probe, use the Vite SSR build of [explanation](../src/explanation.ts) and [oneParamTpe](../src/oneParamTpe.ts). Vary only gamma via `fractionForCount(i, 10)` for counts 1–9 on `fixedExample` with `explanationDefaults`. Compare `buildExplanation(...).partition.good.length` and `splitTrials(...).good.length`. All nine counts matched. Alternate order, ten sweeps per batch, discard five batches and take the median per call over 31 more.
 - The path probes used temporary copies of the formatters with deterministic synthetic curves, fixed scales, two decimal places and a checksum. Each used 100 warmups and 31 batches of 20 calls. Treat these as sizing estimates. Rerun with extracted helpers and actual histories before claiming improvements.
+- For the projection probe, cycle through the fixed example with unique trial IDs and add `0.001 * i` to each x coordinate, starting at index zero. Fit once with default settings. Compare the original per-frame good-ID set and kernel search with projection using precomputed facts. Check equal output for 60 positions from Kernels toward Density, then alternate 1,200-call batches, discard five warmup batches and take the median of 31.
 - For a performance PR, alternate baseline and candidate production builds in the same foreground browser at equal viewport and DPR. Record interaction, trial count, median and p95 frame gaps and the relevant work count. Check output equivalence and discard optimizations whose gains are indistinguishable from run variation. Avoid timing thresholds in CI.
 
 ## Review and rollout
