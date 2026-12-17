@@ -22,7 +22,7 @@ import { useLabDensityPlot } from "./useLabDensityPlot";
 import { clearSeenHints, completedTaskGuides, guidePlacement, labHintIds, labHints, loadSeenHints, nextLabGuide, saveSeenHints, taskGuideIds, taskGuides, type LabHintId, type LabTaskGuideId } from "./labHints";
 import LabHintBubble, { labHintElementId } from "./LabHintBubble";
 import LabChooseChallenge from "./LabChooseChallenge";
-import { createPredictionState, describeSettingDelta, getCandidateMetrics, resetPredictions, skipPrediction, startChoosePrediction, submitPrediction } from "./labPrediction";
+import { createPredictionState, describeSettingDelta, enterPredictionStage, getCandidateMetrics, resetPredictions, skipPrediction, submitPrediction } from "./labPrediction";
 import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
 import { createProgressState, reduceProgress, type LabEvent } from "./labMissions";
@@ -204,9 +204,12 @@ export default function StepExplanation({
   const playedNewBest = useRef<number | null>(null);
   const [settings, setSettings] = useState(explanationDefaults);
   const batchKey = `${historyVersion}:${rounds}:${preset}:${settings.seed}:${settings.candidates}:${settings.gamma}:${settings.bandwidth}:${settings.priorWeight}:${settings.weights}`;
-  if (stage === 7 && predictionBatchKey !== batchKey) {
-    setPredictionBatchKey(batchKey);
-    setPrediction(startChoosePrediction);
+  if (stage === 7 || stage === 8) {
+    const next = enterPredictionStage(prediction, predictionBatchKey === batchKey, stage);
+    if (next !== prediction) {
+      setPredictionBatchKey(batchKey);
+      setPrediction(next);
+    }
   }
   const acquisitionRevealed = stage === 0 || stage === 8
     || (stage >= 6 && predictionBatchKey === batchKey && prediction.phase === "revealed");
