@@ -65,6 +65,7 @@ The site's References section links to the papers behind the current single-obje
 - [StepExplanation](../src/StepExplanation.tsx) coordinates interactions, focus, audio and animation for the TPE lesson. [Lesson transitions](../src/labLesson.ts) own history, round progress and stage prerequisites. [Prediction](../src/labPrediction.ts) handles guesses and skips.
 - [Lab guide rules](../src/labHints.ts) decide which task or control comes next. [useLabGuide](../src/useLabGuide.ts) tracks which hints the learner has seen and handles dismissal, replay and announcements.
 - The [lesson model](../src/explanation.ts) derives the split, kernels and candidates from the same engine as Play 2D. [Observation layout](../src/labObservationLayout.ts) matches trials to kernels once per fit, then projects points and places labels for each frame.
+- [LabCandidateLayer](../src/LabCandidateLayer.tsx) draws the acquisition axis, candidates and next trial. It reports inspection and selection to the lesson so drawing order can change without changing candidate identity.
 - [Comparison metrics](../src/comparison.ts) feed the [performance panel](../src/ProgressComparison.tsx) and [interactive plot](../src/ProgressPlot.tsx).
 - [src/model/](../src/model/): shared numerical engine, model snapshots, proposal traces and field evaluation
 - [src/oneParamTpe.ts](../src/oneParamTpe.ts) and [src/twoParamTpe.ts](../src/twoParamTpe.ts): one- and two-parameter adapters for the common engine

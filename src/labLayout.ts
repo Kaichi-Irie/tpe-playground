@@ -36,5 +36,10 @@ export function labLayout(measuredWidth: number, measuredHeight: number, bottomI
   const ui = screenScale * Math.max(0.5, typeScale);
   const laneTitleOffset = Math.min(lane - 32, Math.max(50, 26 + 22 * ui));
   const curveHeight = Math.max(20, lane - Math.max(64, laneTitleOffset + 14));
-  return { width, height, minimumPlotHeight, bottom, lane, laneTitleOffset, curveHeight };
+  return { width, height, minimumPlotHeight, left: 40, right: width - 32, bottom, lane, laneTitleOffset, curveHeight, screenScale };
 }
+
+export const pointStyle = (x: number, y: number, color: string, opacity = 1) => ({
+  transform: `translate(${x}px, ${y}px)`, color, opacity,
+  transition: "color 350ms ease, opacity 200ms ease",
+});

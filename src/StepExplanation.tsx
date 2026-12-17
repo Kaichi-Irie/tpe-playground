@@ -1,7 +1,7 @@
 import { alphaGestureHandlers } from "./alphaGesture";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
-import { acquisitionPlot, buildExplanation, exampleFor, explanationCandidateLimit, explanationGrid, fixedExample, evaluateExplanation, splitAtThreshold, fractionForCount, type ExplanationExample, type ExplanationSettings } from "./explanation";
+import { buildExplanation, exampleFor, explanationCandidateLimit, explanationGrid, fixedExample, evaluateExplanation, splitAtThreshold, fractionForCount, type ExplanationExample, type ExplanationSettings } from "./explanation";
 import { getObjective, type ObjectivePreset } from "./objectives";
 import "./step-explanation.css";
 import { samplingReducer } from "./labSampling";
@@ -14,7 +14,7 @@ import { useLabAudio } from "./useLabAudio";
 import { computeSplitPreview, didSplitPreviewChange, type SplitPreview } from "./labSplitPreview";
 import { createStrumState, startStrum, stepStrum, endStrum, type StrumDot, type StrumState } from "./labStrum";
 import LabSoundControls from "./LabSoundControls";
-import { clamp, ease, mix, densityPriorLabelOffset, labBottomInset, labLayout } from "./labLayout";
+import { clamp, ease, mix, densityPriorLabelOffset, labBottomInset, labLayout, pointStyle } from "./labLayout";
 import { getObservationFacts, overlaps, placeObservationLabels, projectObservations, type PlotBounds } from "./labObservationLayout";
 import { journeyStops, labStageNames, stepperStops } from "./labStages";
 import { advanceRound, changeLessonPreset, changeLessonSettings, chooseInitialInput, createLesson, jumpToLessonStage, restartLesson, startLesson, stepLesson, type LabRound } from "./labLesson";
@@ -30,6 +30,7 @@ import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
 import { reduceProgress, type LabEvent } from "./labMissions";
 import { LabNewBestBadge, LabProgressHud } from "./LabProgressHud";
+import LabCandidateLayer from "./LabCandidateLayer";
 import LabStageFormula, { JourneyMath, weightMath } from "./LabStageFormula";
 
 function clientToPlot(svg: SVGSVGElement | null, clientX: number, clientY: number): { x: number; y: number } | null {
@@ -194,16 +195,14 @@ export default function StepExplanation({
   const [focused, setFocused] = useState<number | null>(null);
   const [inspected, setInspected] = useState<number | null>(null);
   const canvas = usePlotSize();
-  const { width: W, height: H, bottom, lane, minimumPlotHeight, laneTitleOffset, curveHeight: laneCurveHeight } = labLayout(
+  const layout = labLayout(
     canvas.width, canvas.height, labBottomInset(p, canvas.typeScale), { fitWidth: true, typeScale: canvas.typeScale },
   );
-  const left = 40, right = W - 32;
+  const { width: W, height: H, left, right, bottom, lane, minimumPlotHeight, laneTitleOffset, curveHeight: laneCurveHeight, screenScale } = layout;
   const scoring = clamp((p - 5) / 0.25) * (1 - clamp(p - 7));
   const project = clamp(p - 2) * (1 - clamp((p - 7) / 0.45));
   const goodBase = mix(bottom, lane * 2, scoring);
   const badBase = mix(mix(bottom, H * 0.40, project), lane, scoring);
-  const sampleBase = bottom;
-  const screenScale = Math.max(1, W / canvas.width);
   // Text-coupled geometry (label offsets, pills) follows the fluid chart type size.
   const ui = screenScale * canvas.typeScale;
   const kernelPicking = !intro && stage === 4;
@@ -246,12 +245,6 @@ export default function StepExplanation({
     playedNewBest.current = nextTrial.id;
     audio.play("newBest");
   }, [audio, nextTrial.id, revealNewBest, visible]);
-  const ratioPlot = useMemo(() => acquisitionPlot(data.logRatios, data.candidates.map((candidate) => candidate.score)), [data]);
-  const ratioScale = laneCurveHeight;
-  const orderedCandidates = data.candidates.map((candidate, index) => ({ candidate, index }));
-  if (stage === 8 || (stage === 7 && acquisitionRevealed)) {
-    orderedCandidates.sort((a, b) => Number(a.index === data.selectedIndex) - Number(b.index === data.selectedIndex));
-  }
   // The first three queries have separate input, evaluation, and placement beats.
   const observationProgress = (index: number) => !intro && !initialComplete ? Number(index < chosen.length + autoShown) : index < 3
     ? clamp((p - index * 0.24) / 0.24)
@@ -266,9 +259,6 @@ export default function StepExplanation({
   const truthPath = useMemo(() => objectiveValues.map((value, i) =>
     `${i ? "L" : "M"}${sx(explanationGrid[i])},${sy(value)}`,
   ).join(" "), [objectiveValues, sx, sy]);
-  const ratioPath = useMemo(() => acquisitionRevealed ? ratioPlot.curve.map((value, i) =>
-    `${i ? "L" : "M"}${sx(explanationGrid[i]).toFixed(2)},${(sampleBase - value * (ratioScale * scoreVisibility)).toFixed(2)}`,
-  ).join(" ") : null, [acquisitionRevealed, ratioPlot, sx, sampleBase, ratioScale, scoreVisibility]);
   const messages = [
     "Minimize y = f(x)",
     rounds > 0 ? "New trial added · split again" : initialComplete ? "Tap the grid to split" : "Pick 3 points on x",
@@ -559,10 +549,6 @@ export default function StepExplanation({
     playedNewBest.current = null;
     setFocused(null); setInspected(null); jump(0); setReplay((v) => v + 1);
   }
-  const pointStyle = (x: number, y: number, color: string, opacity = 1): CSSProperties => ({
-    transform: `translate(${x}px, ${y}px)`, color, opacity,
-    transition: "color 350ms ease, opacity 200ms ease",
-  });
   const controlDisabled = animating || stage === 8;
 
   const observations = projectObservations({
@@ -806,71 +792,11 @@ export default function StepExplanation({
             {observations.map((observation) => observation.good === (kind === "good") ? renderObservation(observation) : null)}
           </g>;
         })}
-      <g className="journey-score-axis" opacity={clamp((p - 5) / 0.25)} aria-hidden={stage < 6}>
-        <line x1={left} x2={right} y1={sampleBase} y2={sampleBase} />
-        <g opacity={1 - evaluation}>
-        {ratioPath && <path data-ratio-curve="true" d={ratioPath} opacity={scoreVisibility} />}
-        {(stage === 6 || acquisitionRevealed) && <text className="journey-acquisition-title" x={left} y={stage === 6 ? sampleBase - 40 : lane * 2 + laneTitleOffset}>{stage === 6 ? `Candidates zⱼ · M = ${settings.candidates}` : ratioPlot.logarithmic ? "Acquisition · log(1 + ℓ/g)" : "Acquisition r(x)"}</text>}
-        </g>
-        {[-5,-4,-3,-2,-1,0,1,2,3,4,5].map((x) => <g key={x}><line x1={sx(x)} x2={sx(x)} y1={sampleBase} y2={sampleBase + 6} /><text x={sx(x)} y={sampleBase + 23} textAnchor="middle">{x}</text></g>)}
-        <text x={W - 4 * screenScale} y={sampleBase - 8 * ui} textAnchor="end">x</text>
-      </g>
-      <g aria-hidden={stage < 6 || stage === 8} style={{ pointerEvents: stage === 6 || stage === 7 ? "auto" : "none" }}>
-        {orderedCandidates.map(({ candidate, index: i }) => {
-          const isWinner = acquisitionRevealed && i === data.selectedIndex;
-          const sampled = !intro ? Number(i < drawn) * clamp((p - 5) * 4) : i < 3 ? clamp((p - 5.25 - i * 0.18) / 0.18) : clamp((p - 5.79 - (i - 3) / Math.max(1, data.candidates.length - 3) * 0.12) / 0.09);
-          const ratio = ratioPlot.candidates[i];
-          let x = sx(candidate.params.x);
-          let y = sampleBase;
-          if (acquisitionRevealed) y -= ratio * ratioScale * scoreVisibility;
-          if (evaluation > 0 && isWinner) {
-            const startY = bottom - ratio * ratioScale;
-            if (evaluation < 0.2) y = mix(startY, bottom, ease(evaluation / 0.2));
-            else y = mix(bottom, sy(nextTrial.y), ease(clamp((evaluation - 0.35) / 0.5)));
-          }
-          const opacity = sampled * (isWinner ? 1 : (1 - clamp(evaluation / 0.25)));
-          if (!intro && i >= drawn) return null;
-          return <g key={`${settings.seed}-${i}`} data-candidate={i} style={{
-            ...pointStyle(x, y, "var(--acquisition)", opacity),
-            "--lab-choose-rise": stage === 7 && acquisitionRevealed ? `${sampleBase - y}px` : undefined,
-          } as CSSProperties}>
-            {stage === 6 && ((sampled > 0 && sampled < 1) || inspected === i || (!intro && i === visibleDrawn - 1)) && <g className="journey-draw-source">
-              <circle cx="0" cy={goodBase - Math.exp(candidate.logL) * densityScale - y} r="7" />
-              <line x1="0" x2="0" y1={sampleBase - y} y2={goodBase - Math.exp(candidate.logL) * densityScale - y} />
-              <text x="10" y={goodBase - Math.exp(candidate.logL) * densityScale - y - 12}>z<tspan dy="0.27em" fontSize="73%">{i + 1}</tspan></text>
-            </g>}
-            {stage === 7 && !acquisitionRevealed && inspected === i && <text className="journey-candidate-label" x="0" y="-14" textAnchor="middle">z<tspan dy="0.27em" fontSize="73%">{i + 1}</tspan></text>}
-            {isWinner && p >= 7 && <g className="journey-winner-halo" aria-hidden="true"><circle r="13" /><path d="M0,-24 L-5,-32 L5,-32 Z" /></g>}
-            {isWinner && revealNewBest && <circle className="lab-new-best-ring" r="17" aria-hidden="true" />}
-            <circle style={{ "--draw-offset": `${goodBase - Math.exp(candidate.logL) * densityScale - sampleBase}px` } as CSSProperties}
-              className={`journey-candidate ${!intro && stage === 6 ? "journey-roll-in" : ""} ${isWinner && p >= 7 ? "winner" : ""}`}
-              r={isWinner && p >= 7 ? 8 : 5} tabIndex={(stage === 6 || stage === 7) && !animating ? 0 : -1} role="button"
-              aria-label={`Candidate z${i + 1} at x ${candidate.params.x.toFixed(1)}${acquisitionRevealed && stage >= 7 ? `, acquisition ${Math.exp(candidate.score).toPrecision(4)}${isWinner ? ", selected" : ""}` : ""}`}
-              onClick={() => activateCandidate(i)} onFocus={() => setInspected(i)} onMouseEnter={() => setInspected(i)}
-              onMouseLeave={(event) => { if (document.activeElement !== event.currentTarget) setInspected(null); }}
-              onBlur={() => setInspected(null)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  if (!event.repeat) activateCandidate(i);
-                }
-              }} />
-          </g>;
-        })}
-      </g>
-      {acquisitionRevealed && p >= 7 && <g className="journey-next-input">
-        <line x1={sx(nextTrial.x)} x2={sx(nextTrial.x)} y1={bottom} y2={stage === 8 ? sy(nextTrial.y) : bottom - ratioPlot.candidates[data.selectedIndex] * ratioScale} opacity={stage === 8 ? clamp((evaluation - 0.65) / 0.35) : 0.5} />
-        {stage === 8 && evaluation > 0.85 && <g opacity={clamp((evaluation - 0.85) / 0.15)}>
-          <line x1={sx(nextTrial.x)} x2={mix(sx(nextTrial.x), left, (evaluation - 0.85) / 0.15)} y1={sy(nextTrial.y)} y2={sy(nextTrial.y)} />
-          <g className="journey-next-label journey-y-next-label" transform={`translate(${left + 8 * ui}, ${Math.max(40 * ui, sy(nextTrial.y))}) scale(${ui})`}>
-            <text x="0" y="-14">y<tspan baselineShift="sub" fontSize="58%">next</tspan> = {nextTrial.y.toFixed(1)}</text>
-          </g>
-        </g>}
-        <circle cx={sx(nextTrial.x)} cy={bottom} r="5" />
-        <g className="journey-next-label" transform={`translate(${Math.max(left + 80 * ui, Math.min(right - 80 * ui, sx(nextTrial.x)))}, ${bottom}) scale(${ui})`}>
-          <text x="0" y="38" textAnchor="middle">x<tspan baselineShift="sub" fontSize="58%">next</tspan> = {nextTrial.x.toFixed(1)}</text>
-        </g>
-      </g>}
+      <LabCandidateLayer data={data} settings={settings} nextTrial={nextTrial}
+        layout={layout} goodBase={goodBase} densityScale={densityScale} ui={ui} sx={sx} sy={sy}
+        stage={stage} p={p} intro={intro} visibleDrawn={visibleDrawn} inspected={inspected}
+        acquisitionRevealed={acquisitionRevealed} animating={animating} revealNewBest={revealNewBest}
+        onActivate={activateCandidate} onInspect={setInspected} />
       {shownObservation && <g className="journey-next-input">
         <circle cx={sx(shownObservation.x)} cy={bottom} r="4" />
         <text x={Math.max(50 * ui, Math.min(W - 50 * ui, sx(shownObservation.x)))} y={bottom + 27 * ui} textAnchor="middle">x<tspan baselineShift="sub" fontSize="65%">{shownObservation.id}</tspan> = {shownObservation.x.toFixed(1)}</text>
