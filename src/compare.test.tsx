@@ -17,6 +17,9 @@ import { compareOptionsForPage, getCompareSampler, type CompareSamplerId } from 
 import * as playback from "./playback";
 import * as twoParamGp from "./twoParamGp";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
+import { GpSettingsPanel } from "./GpSettingsPanel";
+import * as linalg from "./model/gp/linalg";
+import { emptyOneParamGpPlayback, moveOneParamGpPlayback } from "./oneParamGp";
 import { createShareUrl, readPlay2DSharedSearch, readPlay3DSharedSearch, readRoute, type ShareExperiment } from "./shareSearch";
 import { defaults, prior, searchDefaults, trialLimit } from "./oneParamTpe";
 import { objectivePresets } from "./objectives";
@@ -249,6 +252,26 @@ describe("Compare in Play", () => {
       for (let step = 1; step <= target; step++) propsOf(render(), PlaybackControls).onMove(step);
       return snapshot(render);
     }
+
+    it("commits a single active GP step from the rendered preview without refitting", () => {
+      const render = play2D();
+      propsOf(render(), ProgressComparison).onFocusSampler?.("gp");
+      const { gpSettings } = propsOf(render(), GpSettingsPanel).experiment;
+      const past = gpSettings.startupTrials + 2;
+      for (let step = 1; step <= past; step++) propsOf(render(), PlaybackControls).onMove(step);
+      const { onMove, step } = propsOf(render(), PlaybackControls);
+      expect(step).toBe(past);
+      const spy = vi.spyOn(linalg, "choleskyDecompose");
+      try {
+        onMove(past + 1);
+        expect(spy).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
+      const state = snapshot(render);
+      expect(state).toMatchObject({ step: past + 1, targetStep: null, currentSampler: "gp" });
+      expect(state.trials).toEqual(moveOneParamGpPlayback(emptyOneParamGpPlayback(), past + 1, 42, gpSettings, "multimodal").trials);
+    });
 
     it("moves TPE up to eight trials synchronously", () => {
       const render = play2D();

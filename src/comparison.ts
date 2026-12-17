@@ -31,9 +31,29 @@ export function bestFeasibleSoFar(trials: readonly { y: number; feasible?: boole
 }
 
 export const comparisonFloor = 1e-12;
-export function relativeBestSoFar(trials: readonly Trial[], minimum: number): number[] {
-  if (!Number.isFinite(minimum) || minimum <= 0) throw new Error("Need a finite positive minimum.");
-  return bestSoFar(trials).map((value) => Math.max(0, value - minimum) / minimum);
+
+export function comparisonRun(
+  trials: readonly (Trial & { feasible?: boolean })[],
+  minimum: number,
+  metric: "relative" | "absolute" | "regret" | "feasible",
+): { values: (number | null)[]; bestValues: (number | null)[]; feasibleCounts?: number[] } {
+  if (metric === "feasible") {
+    const bestValues = bestFeasibleSoFar(trials);
+    let count = 0;
+    const feasibleCounts = trials.map((trial) => trial.feasible ? ++count : count);
+    return { values: bestValues.map((value) => value === null ? null : Math.max(0, value - minimum)), bestValues, feasibleCounts };
+  }
+  const bestValues = bestSoFar(trials);
+  let values: number[];
+  if (metric === "regret") {
+    values = averageRegret(trials, minimum);
+  } else if (metric === "relative") {
+    if (!Number.isFinite(minimum) || minimum <= 0) throw new Error("Need a finite positive minimum.");
+    values = bestValues.map((value) => Math.max(0, value - minimum) / minimum);
+  } else {
+    values = bestValues.map((value) => Math.max(0, value - minimum));
+  }
+  return { values, bestValues };
 }
 
 function cumulativeRegret(trials: readonly Trial[], minimum: number): number[] {

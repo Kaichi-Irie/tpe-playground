@@ -9,7 +9,8 @@ import LabIntro from "./LabIntro";
 import LabObjectivePicker from "./LabObjectivePicker";
 import LabStepper from "./LabStepper";
 import { splitTrials, type Trial } from "./oneParamTpe";
-import { LabAudio } from "./labAudio";
+import type { LabAudio } from "./labAudio";
+import { useLabAudio } from "./useLabAudio";
 import { computeSplitPreview, didSplitPreviewChange, type SplitPreview } from "./labSplitPreview";
 import { createStrumState, startStrum, stepStrum, endStrum, type StrumDot, type StrumState } from "./labStrum";
 import LabSoundControls from "./LabSoundControls";
@@ -119,20 +120,9 @@ export default function StepExplanation({
   const startingPrerequisites = prerequisitesFor(startingStage);
   const [preset, setPreset] = useState(example.objectivePreset);
   const presetExample = useMemo(() => preset === example.objectivePreset ? example : exampleFor(preset), [example, preset]);
-  const [audio] = useState(() => new LabAudio());
-  // The Lab stays mounted on other tabs; release the audio thread until it is shown again.
-  useEffect(() => audio.observeVisibility(visible), [visible, audio]);
-  useEffect(() => {
-    const stop = () => audio.stop();
-    window.addEventListener("hashchange", stop);
-    return () => {
-      window.removeEventListener("hashchange", stop);
-      audio.dispose();
-    };
-  }, [audio]);
+  const { audio, soundState, toggleSound: toggleAudio, resetSoundState } = useLabAudio(visible);
   const sectionRef = useRef<HTMLElement>(null);
   const soundPromptRef = useRef<HTMLDivElement>(null);
-  const [soundState, setSoundState] = useState<"off" | "pending" | "on" | "error">("off");
   const [soundPromptDismissed, setSoundPromptDismissed] = useState(false);
   const [intro, setIntro] = useState(startingStage === 0);
   useEffect(() => {
@@ -545,16 +535,7 @@ export default function StepExplanation({
     setSoundPromptDismissed(true);
   }
   async function toggleSound() {
-    if (soundState === "pending") return;
-    if (soundState === "on") {
-      audio.disable();
-      setSoundState("off");
-      return;
-    }
-    setSoundState("pending");
-    const enabled = await audio.enable();
-    if (enabled) dismissSoundPrompt();
-    setSoundState(enabled ? "on" : "error");
+    if (await toggleAudio()) dismissSoundPrompt();
   }
   function change(patch: Partial<ExplanationSettings>) {
     if (intro || controlDisabled) return;
@@ -562,17 +543,21 @@ export default function StepExplanation({
     setSettings((current) => ({ ...current, ...patch }));
     const includeWinner = stage >= 6 && acquisitionRevealed && nextSettings.candidates === settings.candidates;
     const priorChanged = patch.priorWeight !== undefined && patch.priorWeight !== settings.priorWeight;
-    const next = priorChanged || (patch.seed === undefined && (patch.gamma !== undefined || includeWinner))
+    const buildNext = priorChanged || (patch.seed === undefined && includeWinner);
+    const next = buildNext
       ? buildExplanation(lessonExample, nextSettings) : data;
+    const goodCount = data.partition.good.length;
+    const nextGoodCount = buildNext ? next.partition.good.length
+      : patch.gamma !== undefined ? splitTrials(history, patch.gamma).good.length : goodCount;
     if (patch.seed === undefined) {
       const winner = next.candidates[next.selectedIndex];
       const delta = describeSettingDelta({
-        goodCount: data.partition.good.length,
+        goodCount,
         totalCount: history.length,
         candidateCount: settings.candidates,
         winner: includeWinner ? metrics[data.selectedIndex] : undefined,
       }, {
-        goodCount: next.partition.good.length,
+        goodCount: nextGoodCount,
         totalCount: history.length,
         candidateCount: nextSettings.candidates,
         winner: includeWinner ? { x: winner.params.x, ratio: Math.exp(winner.score) } : undefined,
@@ -593,7 +578,7 @@ export default function StepExplanation({
       setSensitivity(null);
     }
     if (patch.bandwidth !== undefined && patch.bandwidth !== settings.bandwidth && (allKernels || placed.length > 0)) audio.play("bandwidth", patch.bandwidth);
-    if (patch.gamma !== undefined && patch.gamma !== settings.gamma) audio.adjustSplit(splitTrials(history, patch.gamma).good.length, splitTrials(history, settings.gamma).good.length);
+    if (patch.gamma !== undefined && patch.gamma !== settings.gamma) audio.adjustSplit(nextGoodCount, goodCount);
     if (patch.priorWeight !== undefined && patch.priorWeight !== settings.priorWeight) audio.play("alpha", patch.priorWeight);
     setInspected(null);
     if (patch.seed !== undefined) dispatchSampling({ type: "reset", revealed: stage === 7 ? settings.candidates : 0 });
@@ -848,7 +833,7 @@ export default function StepExplanation({
         </button>
         <button type="button" className="journey-action" aria-disabled={soundState === "pending"} onClick={() => {
           if (soundState === "pending") return;
-          setSoundState("off");
+          resetSoundState();
           dismissSoundPrompt();
         }}>Continue muted</button>
       </div>
