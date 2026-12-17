@@ -17,9 +17,9 @@ import { GpSettingsPanel } from "./GpSettingsPanel";
 import { samplersForPage } from "./samplers";
 import { usePlayOverlays } from "./usePlayOverlays";
 import { domainWidth, usePlay2DSearch } from "./usePlay2DSearch";
+import { confidenceBandPath, plotLine, posteriorPath } from "./play2dPaths";
 
 const grid = Array.from({ length: 501 }, (_, i) => domain[0] + i / 50);
-const reversedGrid = [...grid].reverse();
 const defaultSearch: SharedSearch<ObjectivePreset> = {
   seed: 42,
   preset: "multimodal",
@@ -49,24 +49,6 @@ const gpLayers = [
   layers[3],
   layers[4],
 ] as const satisfies readonly PlotLayerItem[];
-
-function plotLine(xs: readonly number[], ys: readonly number[], sx: (x: number) => number, sy: (y: number) => number) {
-  return ys.map((y, i) => `${i ? "L" : "M"}${sx(xs[i]).toFixed(2)},${sy(y).toFixed(2)}`).join(" ");
-}
-
-// Interpolate between the fixed posterior sample locations using local tangents.
-function posteriorPath(xs: readonly number[], ys: readonly number[], sx: (x: number) => number, sy: (y: number) => number) {
-  const coordinates = xs.map((x, i) => ({ x: sx(x), y: sy(ys[i]) }));
-  const point = (x: number, y: number) => `${x.toFixed(2)},${y.toFixed(2)}`;
-  return coordinates.map(({ x, y }, i) => {
-    if (i === 0) return `M${point(x, y)}`;
-    const previous = coordinates[i - 1];
-    const before = coordinates[i - 2] ?? previous;
-    const after = coordinates[i + 1] ?? coordinates[i];
-    const dx = (x - previous.x) / 3;
-    return `C${point(previous.x + dx, previous.y + (y - before.y) / 6)} ${point(x - dx, y - (after.y - previous.y) / 6)} ${point(x, y)}`;
-  }).join(" ");
-}
 
 export default function Play2D({ active, hidden, sharedSettings, visit, navigation }: Play2DProps) {
   const { ref: chartRef, width, height, typeScale } = usePlotSize();
@@ -149,8 +131,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
   const acquisitionName = gpSettings.acquisition.toUpperCase();
   const gpPaths = useMemo(() => {
     if (!gpModel?.fitted || !gpChart) return null;
-    const band = ({ upper, lower }: typeof gpChart.outer) =>
-      plotLine(grid, upper, sx, sy) + " " + plotLine(reversedGrid, [...lower].reverse(), sx, sy).replace(/^M/, "L") + " Z";
+    const band = ({ upper, lower }: typeof gpChart.outer) => confidenceBandPath(grid, upper, lower, sx, sy);
     return {
       outer: band(gpChart.outer),
       inner: band(gpChart.inner),
@@ -188,7 +169,10 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
   const groupName = (trial: Trial) => step < 2 ? "Unclassified" : goodIds.has(trial.id) ? "Good" : "Bad";
   const sd = (d: number) => box.bottom - d / densityMax * (box.bottom - box.top);
   const goodIds = new Set(model.good.map((t) => t.id));
-  const goodPath = isGp ? "" : path(model.goodDensity, sd), badPath = isGp ? "" : path(model.badDensity, sd);
+  const showGood = !isGp && visible.good && model.good.length > 0;
+  const showBad = !isGp && visible.bad && model.bad.length > 0;
+  const goodPath = showGood ? path(model.goodDensity, sd) : "";
+  const badPath = showBad ? path(model.badDensity, sd) : "";
   const showAcquisition = isGp ? gpVisible.acquisition : visible.acquisition;
   const objectivePicker = <section className="search-toolbar" aria-label="Search controls">
     <div className="plot-header">
@@ -261,8 +245,8 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
           })}
           {(compactChart ? [-5, 0, 5] : [-5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5]).map((x) => <g key={x}><line x1={sx(x)} x2={sx(x)} y1={box.top} y2={box.bottom} className="grid vertical" /><text x={sx(x)} y={box.bottom + (shortChart ? 10 : 22) * typeScale} textAnchor="middle">{x}</text></g>)}
           <g clipPath="url(#plot-clip)">
-            {visible.bad && model.bad.length > 0 && <><path d={area(badPath)} className="bad-area" /><path d={badPath} className="bad-line" /></>}
-            {visible.good && model.good.length > 0 && <><path d={area(goodPath)} className="good-area" /><path d={goodPath} className="good-line" /></>}
+            {showBad && <><path d={area(badPath)} className="bad-area" /><path d={badPath} className="bad-line" /></>}
+            {showGood && <><path d={area(goodPath)} className="good-area" /><path d={goodPath} className="good-line" /></>}
             {visible.acquisition && model.acquisition.length > 0 && <path d={path(model.acquisition, sa)} className="acquisition-line" />}
             {model.threshold !== null && <line x1={box.left} x2={box.right} y1={sy(model.threshold)} y2={sy(model.threshold)} className="threshold" />}
             {gpPaths && gpVisible.band && <>
