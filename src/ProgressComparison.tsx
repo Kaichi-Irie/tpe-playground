@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from "react";
-import { averageRegret, relativeBestSoFar, bestSoFar, bestFeasibleSoFar, currentRunLabel } from "./comparison";
+import { comparisonRun, currentRunLabel } from "./comparison";
 import { findObjectiveMinimum, type ObjectivePreset } from "./objectives";
 import { ComparePicker } from "./ComparePicker";
 import { PanelClose } from "./PanelClose";
@@ -42,17 +42,13 @@ export function ComparisonPanel({ trials, currentLabel, currentSampler = "tpe", 
   const [selectedMetric, setMetric] = useState<"best" | "regret">("best");
   if (active === false) return <></>;
   const metric = constrained ? "best" : selectedMetric;
-  const random = randomTrials.slice(0, trials.length);
-  const bestValuesOf = (samples: readonly MetricTrial[]) => constrained ? bestFeasibleSoFar(samples) : bestSoFar(samples);
-  const feasibleCountsOf = (samples: readonly MetricTrial[]) => {
-    let count = 0;
-    return samples.map((trial) => trial.feasible ? ++count : count);
-  };
-  const feasibleGap = (samples: readonly MetricTrial[]) => bestFeasibleSoFar(samples).map((value) => value === null ? null : Math.max(0, value - minimum));
-  const bestGap = (samples: readonly MetricTrial[]) => constrained ? feasibleGap(samples) : relative
-    ? relativeBestSoFar(samples, minimum)
-    : bestSoFar(samples).map((value) => Math.max(0, value - minimum));
-  const values = (samples: readonly MetricTrial[]) => metric === "best" ? bestGap(samples) : averageRegret(samples, minimum);
+  const runMetric = constrained ? "feasible" : metric === "regret" ? "regret" : relative ? "relative" : "absolute";
+  const derive = (samples: readonly MetricTrial[]) => comparisonRun(
+    samples.length > trials.length ? samples.slice(0, trials.length) : samples, minimum, runMetric,
+  );
+  const current = derive(trials);
+  const random = showRandom ? derive(randomTrials) : undefined;
+  const flipped = constrained ? derive(constrained.flippedTrials) : undefined;
   const title = metric === "best" ? "Best so far" : "Average regret";
   const definition = constrained ? "Minimum f(xᵢ) − f(x*) over feasible trials through trial t." : metric === "best"
     ? relative ? "minᵢ≤ₜ [f(xᵢ) − f(x*)] / f(x*)" : "minᵢ≤ₜ [f(xᵢ) − f(x*)]"
@@ -79,22 +75,18 @@ export function ComparisonPanel({ trials, currentLabel, currentSampler = "tpe", 
       </Help>
     </div>
     <ProgressPlot title={title} definition={definition}
-      tpe={values(trials)}
+      tpe={current.values}
       curve={metric === "regret" ? "line" : "step"}
       metricLabel={metric === "regret" ? "Avg regret" : relative ? "Rel. gap" : "Gap"}
-      tpeBest={bestValuesOf(trials)}
-      tpeFeasible={constrained ? feasibleCountsOf(trials) : undefined}
-      random={showRandom ? values(random) : undefined}
-      randomBest={showRandom ? bestValuesOf(random) : undefined}
-      randomFeasible={showRandom && constrained ? feasibleCountsOf(random) : undefined}
-      extraSeries={[...(extraSeries ?? []), ...(comparedTrials ?? []).map(({ id, trials: samples }) => {
-        const sliced = samples.slice(0, trials.length);
-        return { ...getSampler(id), values: values(sliced), bestValues: bestValuesOf(sliced), feasibleCounts: constrained ? feasibleCountsOf(sliced) : undefined, onSelect: onFocusSampler ? () => onFocusSampler(id) : undefined };
-      })]}
-      third={constrained && (() => {
-        const flipped = constrained.flippedTrials.slice(0, trials.length);
-        return { label: constrained.flippedLabel, values: feasibleGap(flipped), bestValues: bestValuesOf(flipped), feasibleCounts: feasibleCountsOf(flipped) };
-      })()}
+      tpeBest={current.bestValues}
+      tpeFeasible={current.feasibleCounts}
+      random={random?.values}
+      randomBest={random?.bestValues}
+      randomFeasible={random?.feasibleCounts}
+      extraSeries={[...(extraSeries ?? []), ...(comparedTrials ?? []).map(({ id, trials: samples }) => ({
+        ...getSampler(id), ...derive(samples), onSelect: onFocusSampler ? () => onFocusSampler(id) : undefined,
+      }))]}
+      third={constrained && flipped ? { label: constrained.flippedLabel, ...flipped } : undefined}
       onSeek={onSeek} active={active}
       currentLabel={currentLabel} currentSampler={currentSampler} />
   </section>;
