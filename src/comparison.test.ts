@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { bestSoFar, comparisonTrialAxis, comparisonAxis, comparisonFloor, relativeBestSoFar, averageRegret } from "./comparison";
+import { comparisonRun, bestSoFar, comparisonTrialAxis, comparisonAxis, comparisonFloor, averageRegret } from "./comparison";
 import { emptyPlayback, keepObservations, movePlayback } from "./playback";
 import { objectivePresets, type ObjectivePreset } from "./objectives";
 import { defaults, runSearch } from "./oneParamTpe";
@@ -40,23 +40,22 @@ it("compares only the displayed history after stepping back and branching with e
   expect(bestSoFar(movePlayback(edited, 0, 42, 1, defaults).trials)).toEqual([]);
 });
 
-
 it("computes the relative best-so-far and average regret from observed trials", () => {
   const trials = [6, 8, 3, 2].map((y, index) => ({ id: index + 1, x: 0, y }));
-  expect(relativeBestSoFar(trials, 2)).toEqual([2, 2, 0.5, 0]);
-  expect(() => relativeBestSoFar(trials, 0)).toThrow();
+  expect(comparisonRun(trials, 2, "relative").values).toEqual([2, 2, 0.5, 0]);
+  expect(() => comparisonRun(trials, 0, "relative")).toThrow();
   expect(averageRegret(trials, 2)).toEqual([4, 5, 11 / 3, 11 / 4]);
   expect(averageRegret(trials, 0)).toEqual([6, 7, 17 / 3, 19 / 4]);
-  expect(relativeBestSoFar([], 1)).toEqual([]);
+  expect(comparisonRun([], 1, "relative").values).toEqual([]);
   expect(averageRegret([], 1)).toEqual([]);
   expect(averageRegret(trials.slice(0, 2), 2)).toEqual([4, 5]);
-  expect(relativeBestSoFar(trials.slice(0, 2), 2)).toEqual([2, 2]);
+  expect(comparisonRun(trials.slice(0, 2), 2, "relative").values).toEqual([2, 2]);
   for (const minimum of [NaN, Infinity]) {
-    expect(() => relativeBestSoFar(trials, minimum)).toThrow();
+    expect(() => comparisonRun(trials, minimum, "relative")).toThrow();
     expect(() => averageRegret(trials, minimum)).toThrow();
   }
   expect(() => averageRegret([{ id: 1, x: 0, y: NaN }], 0)).toThrow();
-  expect(relativeBestSoFar([{ id: 1, x: 0, y: 2 - 1e-16 }], 2)).toEqual([0]);
+  expect(comparisonRun([{ id: 1, x: 0, y: 2 - 1e-16 }], 2, "relative").values).toEqual([0]);
 });
 
 it("keeps log coordinates finite for zero, tiny values, and increasing regret", () => {
@@ -91,4 +90,25 @@ it("expands the evaluation axis in blocks of ten and caps it at the trial limit"
   }
   // Replay back across a boundary immediately restores the smaller range.
   expect(comparisonTrialAxis(10).upper).toBe(10);
+});
+
+it("derives each run's metric, best values, and feasible counts", () => {
+  const trials = [3, 3, 1, 2].map((y, index) => ({ id: index + 1, x: 0, y, feasible: index >= 2 }));
+  expect(comparisonRun(trials, 2, "relative")).toEqual({
+    values: [0.5, 0.5, 0, 0], bestValues: [3, 3, 1, 1],
+  });
+  expect(comparisonRun(trials, 0, "absolute")).toEqual({
+    values: [3, 3, 1, 1], bestValues: [3, 3, 1, 1],
+  });
+  expect(comparisonRun(trials, 0, "regret")).toEqual({
+    values: [3, 3, 7 / 3, 9 / 4], bestValues: [3, 3, 1, 1],
+  });
+  expect(comparisonRun(trials, 0, "feasible")).toEqual({
+    values: [null, null, 1, 1], bestValues: [null, null, 1, 1], feasibleCounts: [0, 0, 1, 2],
+  });
+  expect(comparisonRun(trials.slice(0, 2), 0, "feasible").values).toEqual([null, null]);
+  expect(comparisonRun([], 0, "feasible")).toEqual({ values: [], bestValues: [], feasibleCounts: [] });
+  expect(comparisonRun([], 0, "regret")).toEqual({ values: [], bestValues: [] });
+  expect(() => comparisonRun([], 0, "relative")).toThrow("positive minimum");
+  expect(() => comparisonRun([{ id: 1, x: 0, y: NaN }], 0, "absolute")).toThrow("finite");
 });
