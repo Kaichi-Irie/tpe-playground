@@ -15,6 +15,7 @@ import { computeSplitPreview, didSplitPreviewChange, type SplitPreview } from ".
 import { createStrumState, startStrum, stepStrum, endStrum, type StrumDot, type StrumState } from "./labStrum";
 import LabSoundControls from "./LabSoundControls";
 import { clamp, ease, mix, densityPriorLabelOffset, labBottomInset, labLayout } from "./labLayout";
+import { getObservationFacts, overlaps, placeObservationLabels, projectObservations, type PlotBounds } from "./labObservationLayout";
 import { journeyStops, labStageNames, prerequisitesFor, stepperStops } from "./labStages";
 import { labHashForStage } from "./shareSearch";
 import { usePlotSize } from "./usePlotSize";
@@ -35,17 +36,6 @@ function clientToPlot(svg: SVGSVGElement | null, clientX: number, clientY: numbe
 }
 
 const compactLabQuery = "(max-width: 800px)";
-
-interface PlotBounds {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
-
-function overlaps(a: PlotBounds, b: PlotBounds) {
-  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-}
 
 // Keep the canvas mounted. All geometry follows one reversible playhead.
 function usePlayhead(target: number, replay: number, preview: boolean) {
@@ -244,9 +234,9 @@ export default function StepExplanation({
   const lessonExample = useMemo(() => ({ ...presetExample, trials: history }), [presetExample, history]);
   const data = useMemo(() => buildExplanation(lessonExample, settings), [lessonExample, settings]);
   const metrics = useMemo(() => getCandidateMetrics(data), [data]);
-  const goodIds = new Set(data.partition.good.map((t) => t.trialId));
-  const strumDots: StrumDot[] = strummable ? history.map((trial) => ({
-    id: trial.id, x: sx(trial.x), y: goodIds.has(trial.id) ? goodBase : badBase,
+  const observationFacts = useMemo(() => getObservationFacts(history, data.group), [history, data.group]);
+  const strumDots: StrumDot[] = strummable ? observationFacts.map(({ trial, good }) => ({
+    id: trial.id, x: sx(trial.x), y: good ? goodBase : badBase,
   })) : [];
   const previewY = splitPreview === null ? 0 : sy(splitPreview.threshold);
   const previewLabel = splitPreview === null ? "" : `Good ${splitPreview.goodCount} · Bad ${splitPreview.badCount}`;
@@ -712,42 +702,11 @@ export default function StepExplanation({
   });
   const controlDisabled = animating || stage === 8;
 
-  const observations = history.map((trial, i) => {
-    const good = goodIds.has(trial.id);
-    const base = good ? goodBase : badBase;
-    const observed = observationProgress(i);
-    const x = sx(trial.x);
-    let y = sy(trial.y);
-    if (p < 1) y = mix(bottom, y, ease(clamp((observed - 0.15) / 0.5)));
-    y = mix(y, base, project);
-    const kernel = data.group[good ? "good" : "bad"].kernels.find((k) => k.source.kind === "observation" && k.source.trialId === trial.id)!;
-    const radius = mix(5.5, 3.5 + Math.sqrt(kernel.mixtureWeight) * 9, clamp(p - 4) * (1 - evaluation));
-    const visibleRadius = kernelPicking ? Math.max(radius, 9 * screenScale) : radius;
-    return { trial, good, base, observed, x, y, visibleRadius };
+  const observations = projectObservations({
+    facts: observationFacts, goodBase, badBase, observationProgress, sx, sy, p, bottom, project,
+    evaluation, kernelPicking, screenScale,
   });
-  const visibleObservations = observations.filter(({ observed }) => observed > 0);
-  // Use projected SVG positions and screen-scaled text bounds, including across density lanes.
-  const occupied: PlotBounds[] = visibleObservations.map(({ x, y, visibleRadius }) => ({
-    left: x - visibleRadius, right: x + visibleRadius, top: y - visibleRadius, bottom: y + visibleRadius,
-  }));
-  const observationLabels = new Map(visibleObservations.map(({ trial, x, y, visibleRadius }) => {
-    const width = (7 * String(trial.id).length + 4) * ui;
-    const gap = Math.max(10 * ui, visibleRadius + 4 * ui);
-    const above = Math.max(9 * ui, visibleRadius + 3 * ui);
-    const below = visibleRadius + 12 * ui;
-    const positions = [
-      [gap, -above], [-gap, -above], [gap, below], [-gap, below],
-      [gap, -above - 14 * ui], [-gap, -above - 14 * ui],
-      [gap, below + 14 * ui], [-gap, below + 14 * ui],
-    ].map(([dx, dy]) => ({
-      dx, dy, left: x + dx - (dx < 0 ? width : 0), right: x + dx + (dx > 0 ? width : 0),
-      top: y + dy - 11 * ui, bottom: y + dy + 3 * ui,
-    }));
-    const inPlot = positions.filter((label) => label.left >= 0 && label.right <= W && label.top >= 0 && label.bottom <= H);
-    const label = inPlot.find((position) => !occupied.some((bounds) => overlaps(position, bounds))) ?? inPlot[0] ?? positions[0];
-    occupied.push(label);
-    return [trial.id, label];
-  }));
+  const observationLabels = placeObservationLabels(observations, W, H, ui);
 
   function renderObservation({ trial, good, base, observed, x, y, visibleRadius }: typeof observations[number]) {
     const color = p < 1 ? "var(--acquisition)" : `color-mix(in srgb, var(--${good ? "good" : "bad"}) ${clamp(p - 1) * 100}%, var(--neutral-point))`;
