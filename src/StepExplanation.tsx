@@ -15,8 +15,8 @@ import { computeSplitPreview, didSplitPreviewChange, type SplitPreview } from ".
 import { useLabStrum } from "./useLabStrum";
 import LabObservations from "./LabObservations";
 import LabSoundControls from "./LabSoundControls";
-import { clamp, ease, mix, densityPriorLabelOffset, labBottomInset, labLayout } from "./labLayout";
-import { getObservationFacts, overlaps, placeObservationLabels, projectObservations, type PlotBounds } from "./labObservationLayout";
+import { clamp, ease, mix, labBottomInset, labLayout } from "./labLayout";
+import { getObservationFacts, placeObservationLabels, projectObservations } from "./labObservationLayout";
 import { journeyStops, labStageNames, stepperStops } from "./labStages";
 import { advanceRound, changeLessonPreset, changeLessonSettings, chooseInitialInput, createLesson, jumpToLessonStage, restartLesson, startLesson, stepLesson, type LabRound } from "./labLesson";
 import { labHashForStage } from "./shareSearch";
@@ -32,6 +32,7 @@ import { HelpMath } from "./HelpMath";
 import { reduceProgress, type LabEvent } from "./labMissions";
 import { LabNewBestBadge, LabProgressHud } from "./LabProgressHud";
 import LabCandidateLayer from "./LabCandidateLayer";
+import LabDensityLane from "./LabDensityLane";
 import LabStageFormula, { JourneyMath, weightMath } from "./LabStageFormula";
 
 function clientToPlot(svg: SVGSVGElement | null, clientX: number, clientY: number): { x: number; y: number } | null {
@@ -197,7 +198,7 @@ export default function StepExplanation({
   const layout = labLayout(
     canvas.width, canvas.height, labBottomInset(p, canvas.typeScale), { fitWidth: true, typeScale: canvas.typeScale },
   );
-  const { width: W, height: H, left, right, bottom, lane, minimumPlotHeight, laneTitleOffset, curveHeight: laneCurveHeight, screenScale } = layout;
+  const { width: W, height: H, left, right, bottom, lane, minimumPlotHeight, curveHeight: laneCurveHeight, screenScale } = layout;
   const scoring = clamp((p - 5) / 0.25) * (1 - clamp(p - 7));
   const project = clamp(p - 2) * (1 - clamp((p - 7) / 0.45));
   const goodBase = mix(bottom, lane * 2, scoring);
@@ -225,11 +226,11 @@ export default function StepExplanation({
   const visibleDrawn = Math.min(drawn, settings.candidates);
   const activeIndex = inspected !== null && inspected < data.candidates.length ? inspected : acquisitionRevealed ? data.selectedIndex : null;
   const active = activeIndex === null ? null : data.candidates[activeIndex];
-  const { densityScale, densityVisibility, weighting, stacking, sumVisibility, priorAddition, stackLift, lanes } = useLabDensityPlot({
+  const densityPlot = useLabDensityPlot({
     data, history, stage, p, sx, placed, allKernels, kernelPicking,
     height: mix(H * 0.25, laneCurveHeight, scoring),
   });
-  const scoreVisibility = clamp(p - 6);
+  const { densityScale } = densityPlot;
   const evaluation = clamp(p - 7);
   const revealNewBest = !intro && stage === 8 && evaluation > 0.85 && currentBestY - nextTrial.y > 1e-6;
   useEffect(() => {
@@ -536,7 +537,6 @@ export default function StepExplanation({
     onStrum: placeKernel,
   });
 
-
   return <>{intro && <LabIntro trials={presetExample.trials} nextX={nextTrial.x} objectivePreset={preset}
     onObjectiveChange={selectPreset} onExplore={startLab} />}
   <section hidden={intro} ref={sectionRef} data-stage={stage} data-guide-region={tutorial.region} data-hint={tutorial.actionHint ?? undefined}
@@ -654,96 +654,15 @@ export default function StepExplanation({
         <text x={right - 10 * ui} y={sy(data.partition.threshold) - 12 * ui} textAnchor="end" className="journey-group-bad">Bad</text>
         <text x={right - 10 * ui} y={sy(data.partition.threshold) + 28 * ui} textAnchor="end" className="journey-group-good">Good</text>
       </g>
-      {/* A lane owns the translation of its axis, densities, and observations.
-          Geometry inside the lane uses a zero baseline and no second motion clock. */}
-      {(["good", "bad"] as const).map((kind, row) => {
-          const laneBase = row === 0 ? goodBase : badBase;
-          const base = 0;
-          const kernelLabels: PlotBounds[] = [];
-          const geometry = lanes?.[kind];
-          return <g key={kind} data-density-lane={kind} transform={`translate(0, ${laneBase})`}>
-            <g className="journey-axis" opacity={(kind === "good" ? project : 1) * (1 - evaluation)} aria-hidden={evaluation === 1 || (kind === "good" && project === 0)}>
-              <line data-lane-axis={kind} x1={left} x2={right} y1="0" y2="0" />
-              {(kind === "bad" && (stage <= 2 || stage === 8) ? [-5,-4,-3,-2,-1,0,1,2,3,4,5] : [-5,0,5]).map((x) => <g key={x}>
-                <line x1={sx(x)} x2={sx(x)} y1="0" y2="4" />
-                <text x={sx(x)} y="23" textAnchor="middle">{x}</text>
-              </g>)}
-              {kind === "bad" && <text className="journey-axis-title" x={W - 4 * screenScale} y={-8 * ui} textAnchor="end">x</text>}
-              <text x={left} y={mix(-H * 0.29, (kind === "good" ? lane + laneTitleOffset : laneTitleOffset) - laneBase, scoring)} className={`journey-${kind}`} opacity={project}>{p < 4.5 ? (kind === "good" ? "Good" : "Bad") : kind === "good" ? "ℓ(x)" : "g(x)"}</text>
-            </g>
-            <g className={`journey-${kind}`} opacity={densityVisibility} aria-hidden={stage < 4 || stage === 8}>
-            {geometry?.kernels.map(({ kernel, id, growth, curve, area, peakX, peakY }) => {
-              const indexLabel = String(id).split("").map((digit) => "₀₁₂₃₄₅₆₇₈₉"[Number(digit)]).join("");
-              const labelOpacity = stage <= 5 ? growth * (1 - stacking) : 0;
-              let labelX = peakX;
-              let labelY = Math.max(18 * ui - laneBase, peakY - 10 * ui);
-              if (labelOpacity > 0) {
-                // Keep labels close to their peaks, lifting only when two labels overlap.
-                const halfWidth = (weighting > 0 ? 16 + 6 * indexLabel.length : 7 + 3 * indexLabel.length) * ui;
-                const boundsAt = (x: number, y: number) => ({
-                  left: x - halfWidth, right: x + halfWidth, top: y - 12 * ui, bottom: y + 2 * ui,
-                });
-                labelX = Math.max(halfWidth, Math.min(W - halfWidth, peakX));
-                let bounds = boundsAt(labelX, labelY);
-                while (kernelLabels.some((label) => overlaps(label, bounds))) {
-                  const raisedY = labelY - 14 * ui;
-                  if (raisedY < 18 * ui - laneBase) {
-                    const nearbyX = [labelX - 2 * halfWidth, labelX + 2 * halfWidth].find((x) =>
-                      x >= halfWidth && x <= W - halfWidth && !kernelLabels.some((label) => overlaps(label, boundsAt(x, labelY))),
-                    );
-                    if (nearbyX !== undefined) {
-                      labelX = nearbyX;
-                      bounds = boundsAt(labelX, labelY);
-                    }
-                    break;
-                  }
-                  labelY = raisedY;
-                  bounds = boundsAt(labelX, labelY);
-                }
-                kernelLabels.push(bounds);
-              }
-              return <g key={id} className={stage === 4 ? "journey-kernel-reveal" : undefined}>
-                {stackLift !== 0 && <path d={area} fill="currentColor" opacity={stackLift * 0.18} />}
-                {(stage === 4 || stage === 5) && <path className="journey-kernel-hit" d={area}
-                  role="button" tabIndex={0} aria-label={`Play kernel for observation ${id}`}
-                  style={{ strokeWidth: 20 * screenScale }}
-                  onMouseEnter={() => setFocused(id)} onMouseLeave={() => setFocused(null)}
-                  onFocus={() => setFocused(id)} onBlur={() => setFocused(null)}
-                  onClick={(event) => { event.stopPropagation(); placeKernel(id); }}
-                  onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); placeKernel(id); } }} />}
-                <path className="kernel" d={curve}
-                  style={{ opacity: focused === null ? mix(0.8, 0.55, sumVisibility) : focused === id ? 1 : 0.08, strokeWidth: focused === id ? 3 : 1.5 }} />
-                <line className="journey-kernel-link" x1={peakX} x2={peakX} y1={base} y2={peakY} opacity={(1 - stackLift) * (focused === null || focused === id ? 0.5 : 0.08)} />
-                {stage === 4 && id === (focused ?? growingKernel ?? history[0]?.id) && <g className="journey-bandwidth" opacity={growth}>
-                  <line x1={sx(kernel.center.x)} x2={sx(Math.min(5, kernel.center.x + settings.bandwidth))} y1={base - 8 * screenScale} y2={base - 8 * screenScale} />
-                  <path d={`M${sx(kernel.center.x)},${base - 11 * screenScale}v${6 * screenScale} M${sx(Math.min(5, kernel.center.x + settings.bandwidth))},${base - 11 * screenScale}v${6 * screenScale}`} />
-                  <text x={(sx(kernel.center.x) + sx(Math.min(5, kernel.center.x + settings.bandwidth))) / 2} y={base - 16 * ui} textAnchor="middle">h</text>
-                </g>}
-                <text className="journey-kernel-label" x={labelX} y={labelY} textAnchor="middle" opacity={labelOpacity}>
-                  {weighting > 0 ? `w${indexLabel} ` : ""}k{indexLabel}
-                </text>
-              </g>;
-            })}
-            {geometry && <>
-              <path d={`${geometry.sum} L${right},0 L${left},0 Z`} className="density-fill" opacity={sumVisibility * 0.1} />
-              <path d={geometry.sum} className="density-line" opacity={sumVisibility} />
-              {geometry.prior && <g className="journey-prior-addition" opacity={priorAddition}>
-                <path d={geometry.prior.band} className="journey-prior-band" />
-                <path d={geometry.prior.observed} className="journey-before-prior" />
-                <path d={geometry.prior.curve} className="journey-prior-curve" />
-                <text x={right - 8} y={densityPriorLabelOffset * ui} textAnchor="end">+ w₀ p₀(x)</text>
-              </g>}
-            </>}
-            {stage === 7 && active && <g className="journey-inspection-probe" opacity={scoreVisibility}>
-              <line x1={sx(active.params.x)} x2={sx(active.params.x)} y1={base} y2={base - Math.exp(row === 0 ? active.logL : active.logG) * densityScale} className="journey-probe" />
-              <circle cx={sx(active.params.x)} cy={base - Math.exp(row === 0 ? active.logL : active.logG) * densityScale} r="4" fill="currentColor" />
-            </g>}
-            </g>
-            <LabObservations observations={observations} lane={kind} labels={observationLabels} layout={layout} p={p} stage={stage}
-              focused={focused} guidedTrial={guidedTrial} kernelPicking={kernelPicking} animating={animating} strum={strum}
-              onFocus={setFocused} onActivate={placeKernel} />
-          </g>;
-        })}
+      {(["good", "bad"] as const).map((kind) => <LabDensityLane key={kind} kind={kind}
+        laneBase={kind === "good" ? goodBase : badBase} layout={layout} densityPlot={densityPlot}
+        ui={ui} stage={stage} p={p} project={project} scoring={scoring} evaluation={evaluation}
+        sx={sx} bandwidth={settings.bandwidth} focused={focused} fallbackKernelId={growingKernel ?? history[0]?.id}
+        active={active} onFocus={setFocused} onActivate={placeKernel}>
+        <LabObservations observations={observations} lane={kind} labels={observationLabels} layout={layout} p={p} stage={stage}
+          focused={focused} guidedTrial={guidedTrial} kernelPicking={kernelPicking} animating={animating} strum={strum}
+          onFocus={setFocused} onActivate={placeKernel} />
+      </LabDensityLane>)}
       <LabCandidateLayer data={data} settings={settings} nextTrial={nextTrial}
         layout={layout} goodBase={goodBase} densityScale={densityScale} ui={ui} sx={sx} sy={sy}
         stage={stage} p={p} intro={intro} visibleDrawn={visibleDrawn} inspected={inspected}
