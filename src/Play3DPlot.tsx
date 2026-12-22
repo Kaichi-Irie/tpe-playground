@@ -1,7 +1,7 @@
 import { usePlay3DScene, type Play3DSceneInput } from "./usePlay3DScene";
 import { Play3DCanvas } from "./Play3DCanvas";
 import { fitPlay3DViewBox, hitTestPlay3DScene } from "./play3dScene";
-import { clampTopPan, createTopViewLayout, formatTopGpInspection, formatTopInspection, initialTopView, topTicks, type Play3DViewMode } from "./play3dTopView";
+import { clampTopPan, createTopViewLayout, formatTopGpInspection, formatTopInspection, initialTopView, topTicks, type Play3DViewMode, type TopViewState } from "./play3dTopView";
 import { usePlotSize } from "./usePlotSize";
 import type { ObjectiveHeightScale } from "./twoParamObjectiveView";
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from "react";
@@ -12,6 +12,13 @@ const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(ma
 const emptyFloor = [] as const;
 
 type Camera = typeof initialView;
+
+/** Committed camera state; in-flight drags and unflushed rotation frames are not included. */
+export interface Play3DCamera {
+  view: Camera;
+  topView: TopViewState;
+  heightScale: ObjectiveHeightScale;
+}
 
 function createProjection(view: Camera) {
   const cosYaw = Math.cos(view.yaw), sinYaw = Math.sin(view.yaw);
@@ -48,19 +55,24 @@ export interface Play3DPlotProps extends Play3DSceneInput {
   setViewMode: (mode: Play3DViewMode) => void;
   onRotate: () => void;
   rotateGuideId?: string;
+  /** Read once on mount to restore a previous visit. */
+  initialCamera?: Play3DCamera;
+  /** Must be stable; receives each committed camera so the parent need not re-render. */
+  onCameraChange?: (camera: Play3DCamera) => void;
 }
 
 export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
-  const { viewMode, setViewMode, onRotate, rotateGuideId, setInspection, objectivePreset, constraintPreset,
+  const { viewMode, setViewMode, onRotate, rotateGuideId, initialCamera, onCameraChange, setInspection, objectivePreset, constraintPreset,
     sampler, model, gpModel, cmaEsModel, gpAcquisitionName, proposal, nextPoint, visible, gpVisible, cmaEsVisible } = props;
   const isGp = sampler === "gp", isCmaEs = sampler === "cmaes";
   const constrained = constraintPreset !== "none";
   const showRotateGuide = !!rotateGuideId;
   const { ref: sceneRef, width: sceneWidth, height: sceneHeight, typeScale, measured } = usePlotSize();
   const compact = sceneWidth < 640;
-  const [heightScale, setHeightScale] = useState<ObjectiveHeightScale>("log");
-  const [view, setView] = useState(initialView);
-  const [topView, setTopView] = useState(initialTopView);
+  const [heightScale, setHeightScale] = useState<ObjectiveHeightScale>(initialCamera?.heightScale ?? "log");
+  const [view, setView] = useState(initialCamera?.view ?? initialView);
+  const [topView, setTopView] = useState(initialCamera?.topView ?? initialTopView);
+  useEffect(() => { onCameraChange?.({ view, topView, heightScale }); }, [onCameraChange, view, topView, heightScale]);
   const isTop = viewMode === "top";
   const pannable = isTop && topView.zoom > 1;
   const topClipId = useId();
@@ -359,7 +371,7 @@ export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
       </>}
     </svg>
       <div className="view-controls">
-        {!isTop && <label className="objective-height-control"><span className="objective-height-label">Objective height</span> <select aria-label="Objective height scale" value={heightScale} onChange={(event) => setHeightScale(event.target.value as ObjectiveHeightScale)}><option value="linear">Linear</option><option value="log">Log1p</option></select></label>}
+        {!isTop && <select className="objective-height-control" aria-label="Objective height scale" title="Objective height scale" value={heightScale} onChange={(event) => setHeightScale(event.target.value as ObjectiveHeightScale)}><option value="linear">z: Linear</option><option value="log">z: Log1p</option></select>}
         <span id="view-help" className="sr-only">{isTop ? "Hover or tap to inspect coordinates · + / − zoom · drag or use arrow keys to pan when zoomed" : "Drag to rotate · arrow keys rotate · + / − zoom"}</span>
         <div className="view-actions">
           <div className="view-mode-toggle" role="group" aria-label="View mode">

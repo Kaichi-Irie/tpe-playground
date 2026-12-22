@@ -1,6 +1,7 @@
 import { nextPlaybackSpeed, playbackSpeeds, type PlaybackSpeed } from "./playbackSpeed";
 
 interface Props {
+  startupTrials?: number;
   step: number;
   limit: number;
   playing: boolean;
@@ -27,7 +28,9 @@ const actionIcons = {
 };
 
 // Owns only the controls: the explorer decides how moving affects its history.
-export function PlaybackControls({ step, limit, playing, speed, onSpeedChange, onMove, onToggle, idSuffix = "", labelPrefix = "", describedBy, targetStep = null, guidePlay, guideDescribedBy, disabled = false }: Props) {
+export function PlaybackControls({ startupTrials, step, limit, playing, speed, onSpeedChange, onMove, onToggle, idSuffix = "", labelPrefix = "", describedBy, targetStep = null, guidePlay, guideDescribedBy, disabled = false }: Props) {
+  const showStartup = step === 0 && !playing && !disabled && targetStep === null &&
+    startupTrials !== undefined && Number.isInteger(startupTrials) && startupTrials > 0 && startupTrials < limit;
   const complete = step === limit;
   const active = playing && !complete;
   const action = active ? "Pause" : complete ? "Replay" : "Play";
@@ -62,6 +65,6 @@ export function PlaybackControls({ step, limit, playing, speed, onSpeedChange, o
         <span aria-hidden="true">{speed === 0.5 ? "½×" : `${speed}×`}</span>
       </button>
     </div>
-    <div className="trial-timeline"><label htmlFor={`trial-progress${idSuffix}`} aria-label={`Trial ${step} / ${limit}`}>Trial <span>{step} / {limit}</span></label>{timeline}</div>
+    <div className="trial-timeline"><label htmlFor={`trial-progress${idSuffix}`} aria-label={`Trial ${step} / ${limit}`}>Trial <span>{step} / {limit}</span></label>{showStartup && <button type="button" className="startup-shortcut" title={`Evaluate ${startupTrials} random trials and pause to inspect the next proposal`} onClick={() => onMove(startupTrials)}>Try {startupTrials} trials</button>}{timeline}</div>
   </div>;
 }

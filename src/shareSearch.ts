@@ -11,8 +11,7 @@ import {
   applyOptunaPreset, bandwidthRange, candidateCounts, constrainSettings, gammaRange, matchesOptunaPreset, priorWeights, startupTrialCounts, weightOptions, type ModelSettings,
 } from "./searchSettings";
 
-export const playPageHrefs = { "play-2d": import.meta.env.BASE_URL, "play-3d": "#play-3d" } as const;
-const playShareHashes = { "play-2d": "#play-2d", "play-3d": playPageHrefs["play-3d"] } as const;
+export const playPageHrefs = { "play-2d": "#play-2d", "play-3d": "#play-3d" } as const;
 export type Page = keyof typeof playPageHrefs | "lab" | "about";
 export type ShareExperiment = { compare?: readonly CompareSamplerId[] } & (
   | { page: "play-2d"; preset: string; sampler?: "tpe"; settings: ModelSettings }
@@ -35,14 +34,14 @@ export function readRoute(hash: string): Route {
   const separator = hash.indexOf("?");
   const path = separator === -1 ? hash : hash.slice(0, separator);
   const params = separator === -1 ? null : new URLSearchParams(hash.slice(separator + 1));
-  if (path === playShareHashes["play-2d"] || path === playShareHashes["play-3d"]) {
-    return { page: path === playShareHashes["play-2d"] ? "play-2d" : "play-3d", share: params };
+  if (path === playPageHrefs["play-2d"] || path === playPageHrefs["play-3d"]) {
+    return { page: path === playPageHrefs["play-2d"] ? "play-2d" : "play-3d", share: params };
   }
   if (path === "#lab") {
     const labStage = stageFromSlug(params?.get("stage"));
     return labStage === null ? { page: "lab", share: null } : { page: "lab", share: null, labStage };
   }
-  return { page: path === "#about" ? "about" : "play-2d", share: null };
+  return { page: path === "#about" ? "about" : path === "" ? "play-3d" : "play-2d", share: null };
 }
 
 export function labHashForStage(stage: number): string {
@@ -59,7 +58,7 @@ export function createShareUrl(documentUrl: string, experiment: ShareExperiment,
       if (compare.length === 0) params.set("compare", "none");
       else if (!(compare.length === 1 && compare[0] === "random")) params.set("compare", compare.join(","));
     }
-    url.hash = `${playShareHashes[experiment.page]}?${params}`;
+    url.hash = `${playPageHrefs[experiment.page]}?${params}`;
     return url.href;
   };
   if (experiment.sampler === "gp") {

@@ -85,3 +85,7 @@ export function getCompareSampler(id: CompareSamplerId): CompareSamplerDefinitio
 export function compareOptionsForPage(page: SamplerPage, focus: SamplerId): readonly CompareSamplerDefinition[] {
   return [...samplersForPage(page).filter(({ id }) => id !== focus), randomSampler];
 }
+
+export function comparePickerOptionsForPage(page: SamplerPage): readonly CompareSamplerDefinition[] {
+  return [...samplersForPage(page), randomSampler];
+}

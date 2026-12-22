@@ -4,14 +4,14 @@
 
 [![TPE Playground banner with the mascot tippy beside blue and orange density surfaces and a contour plot](public/social-card.png)](https://kaichi-irie.github.io/tpe-playground/)
 
-An interactive playground for understanding the Tree-structured Parzen Estimator (TPE), the default sampler in [Optuna](https://optuna.org/).
-Watch TPE split past trials into good and bad groups, model each group with a density, and choose the next point where good is most likely relative to bad.
-The implementation is simplified for learning and runs entirely in your browser.
+Explore how black-box optimizers choose their next point. Play 3D opens paused after 10 startup evaluations, so you can inspect the observations, Good/Bad density surfaces, and TPE’s first proposal right away. Use Reset or a settings link to start from trial zero. All simulations run in your browser.
 
-- **Lab**: follow one TPE decision step by step, from the split to the chosen point.
-- **Play 2D**: run TPE on a one-dimensional function and compare it with random search.
-- **Play 3D**: run TPE on a two-dimensional surface, with multivariate or univariate densities and optional constraints.
-- **Share link**: copy a URL that reproduces your objective, seed, and settings. Links made with v1.0.0 or later keep working in future versions.
+- [Watch four samplers race](https://kaichi-irie.github.io/tpe-playground/#play-3d?seed=42&preset=multimodal&compare=cmaes,gp,random). Open Performance and compare TPE, GP, CMA-ES and Random at trials 20 and 21.
+- [Find a feasible point](https://kaichi-irie.github.io/tpe-playground/#play-3d?seed=42&preset=multimodal&constraint=disk). See how TPE searches when only a small disk is feasible.
+- [Follow one decision in Lab](https://kaichi-irie.github.io/tpe-playground/#lab). See how the Tree-structured Parzen Estimator (TPE) splits observations and uses two densities to propose a point.
+- [Explore one input in Play 2D](https://kaichi-irie.github.io/tpe-playground/#play-2d). Compare TPE and GP with random search.
+
+In Play 2D and Play 3D, **Settings → Share link** opens the objective, seed, primary sampler settings, comparison selection and any constraint at trial zero. Links made with v1.0.0 or later keep working in future versions.
 
 ## Future work
 

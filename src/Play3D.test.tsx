@@ -6,35 +6,40 @@ import * as cmaEs from "./twoParamCmaEs";
 import * as gp from "./twoParamGp";
 import { buildCmaEsBell, buildCmaEsScene } from "./play3dCmaEsScene";
 
-it("starts a sequential Play 3D search with no observations and a preview of its first proposal", () => {
+it("opens a default Play 3D visit paused after the startup trials with the first TPE proposal", () => {
   const html = renderToStaticMarkup(<Play3D />);
   expect(html).toContain('aria-label="Play 3D sampler"');
   expect(html).toContain('aria-pressed="true">TPE</button>');
   expect(html).toContain('aria-pressed="false">CMA-ES</button>');
   expect(html).toContain('data-sampler="tpe" class="model-controls"');
-  expect(html).toContain("Trial 0 / 200");
+  expect(html).toContain("Trial 10 / 200");
   expect(html).toContain('aria-label="Play 3D Trial progress"');
   expect(html).toContain('<button type="button" class="playback-speed" aria-label="Play 3D Playback speed: 1x"');
-  expect(html).toMatch(/<button class="play" aria-label="Play"[^>]*data-guide-target="true"[^>]*aria-describedby="play-guide-text-play-3d"/);
+  expect(html).toMatch(/<button class="play" aria-label="Play"/);
+  expect(html).not.toMatch(/<button class="play"[^>]*data-guide-target="true"/);
   expect(html).toContain('aria-label="Play 3D Search seed">42</output>');
   expect(html).toContain('aria-label="Play 3D Bandwidth rule"');
   expect(html).not.toMatch(/aria-label="2[D] /);
   expect(html).toMatch(/<select id="prior-weight-play-3d"[^>]*>.*<option value="1" selected="">1<\/option>/);
-  expect(html).toContain("<span>Random start · 1 / 10</span>");
-  expect(html).toMatch(/role="tooltip"[^>]*>Initial random exploration · 1 \/ 10\. Uniform random draw/);
+  expect(html).toContain("<span>TPE · trial 11</span>");
+  expect(html).toContain("TPE proposal · trial 11. Drew 24 candidates from ℓ(x) and picked the highest ℓ(x)/g(x).");
+  expect(html).not.toContain("Random start");
+  expect(html).not.toContain("Try 10 trials");
   expect(html).toContain('class="model-status" aria-live="polite"');
   expect(html).not.toContain('class="canvas-status"');
-  expect(html).toContain("Uniform random draw until TPE starts at trial 11.");
   expect(html).toContain("Next evaluation ·");
   expect(html).toContain('class="scaling-content"><h3>How to read this view</h3>');
   expect(html).toContain("KDEs appear after 2 observations.");
   expect(html).toContain("Next trial");
   expect(html).toContain("Previous trial");
-  expect(html).toContain('<p id="play-guide-text-play-3d">Press Play, or step forward with →, to evaluate trials one at a time.</p>');
+  expect(html).toContain('<p id="play-guide-text-play-3d">Drag Good fraction γ to adjust the target Good size and reshape ℓ and g.</p>');
   expect(html).not.toContain('id="lab-guide-text"');
   expect(html).not.toContain("Resample");
   expect(html).toContain("Performance");
   expect(html).toContain('aria-label="Objective height scale"');
+  expect(html).toContain(">z: Linear</option>");
+  expect(html).toContain(">z: Log1p</option>");
+  expect(html).not.toContain("objective-height-label");
   expect(html).toContain('aria-label="Reset view" title="Reset view"');
   expect(html).toMatch(/<div class="plot-tools"><div[^>]*aria-label="Play 3D plot layers".*<\/div><details class="scaling-play-3d">/);
   expect(html).toContain("Log1p");
@@ -49,9 +54,25 @@ it("starts a sequential Play 3D search with no observations and a preview of its
   expect(html).toContain("Univariate");
   expect(html).toContain('id="trial-seek-help-play-3d">Seeking back discards later trials.</span>');
   expect(html).toContain('aria-describedby="trial-seek-help-play-3d"');
-  expect(html).not.toContain('class="observation-target-play-3d');
+  expect(html.match(/class="observation-target-play-3d"/g)).toHaveLength(10);
+  expect(html).toMatch(/aria-label="Trial \d+ · Good · /);
+  expect(html).toMatch(/aria-label="Trial \d+ · Bad · /);
   expect(html).toContain('class="layer candidates" aria-pressed="true"');
-  expect(html).not.toContain('class="candidates-play-3d"');
+  expect(html).toContain('class="candidates-play-3d"');
+  expect(html).toContain("TPE candidates · 24 joint samples");
+});
+
+it.each([
+  ["startWithStartup={false}", { startWithStartup: false }],
+  ["empty settings link", { sharedSettings: new URLSearchParams("") }],
+] as const)("starts at trial zero with the startup shortcut for %s", (_, props) => {
+  const html = renderToStaticMarkup(<Play3D {...props} />);
+  expect(html).toContain("Trial 0 / 200");
+  expect(html).toContain("<span>Random start · 1 / 10</span>");
+  expect(html).toContain("Try 10 trials");
+  expect(html).not.toContain('class="observation-target-play-3d');
+  expect(html).toMatch(/<button class="play" aria-label="Play"[^>]*data-guide-target="true"[^>]*aria-describedby="play-guide-text-play-3d"/);
+  expect(html).toContain('<p id="play-guide-text-play-3d">Press Play, or step forward with →, to evaluate trials one at a time.</p>');
 });
 
 it.each(["3d", "top"] as const)("renders CMA-ES layers, settings and markers in %s view", (initialViewMode) => {
@@ -241,6 +262,8 @@ it("starts a shared Play 3D search at trial zero with the linked density mode an
   expect(html).toContain('aria-label="Play 3D Search seed">7</output>');
   expect(html).toContain('aria-valuetext="50 percent"');
   expect(html).toContain('Share<span class="share-search-link-word"> link</span>');
+  expect(html).not.toContain("Copy replay");
+  expect(html).not.toContain("Copy settings");
 });
 
 it("shows the constraint selector with filling available only for an active preset", () => {

@@ -22,6 +22,8 @@ future proposals. This is a linear branch, not a persistent branch tree. Reloadi
 the page starts a fresh run. In either Play view, Settings → Share link copies a
 URL with the seed, objective, model settings, and any applicable density mode
 and constraint. The link opens at trial zero. Playback history stays in memory.
+A fresh run uses the shared primary settings and default settings for
+comparison samplers.
 
 History keys include coordinates and objective/constraint values, not just IDs.
 They are deterministic cache/provenance identifiers, not cryptographic digests.

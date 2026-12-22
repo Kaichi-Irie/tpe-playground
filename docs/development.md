@@ -60,7 +60,7 @@ The site's References section links to the papers behind the current single-obje
 
 ## Structure
 
-- [App](../src/App.tsx) owns routing and theme. Play 2D and the Lab stay mounted after the first visit. Leaving Play 3D ends its run.
+- [App](../src/App.tsx) owns routing and theme. Play 2D and the Lab stay mounted after the first visit. Play 3D unmounts when you leave it, and App keeps its committed run, settings, comparison, view mode, layers, camera, Top pan and zoom, and height scale for the next visit. Pending seeks, autoplay, drafts, overlays and in-progress drags are dropped. A settings link starts a fresh Play 3D run at trial zero, including when revisited with the browser Back button.
 - [Play 2D](../src/Play2D.tsx) and [Play 3D](../src/Play3D.tsx) compose the plots, settings and guides. Their [2D](../src/usePlay2DSearch.ts) and [3D](../src/usePlay3DSearch.ts) search hooks own playback, sampler changes and cancellation. Both use [staged seeks](../src/seekPlayback.ts) to publish histories together.
 - [StepExplanation](../src/StepExplanation.tsx) coordinates interactions, focus, audio and animation for the TPE lesson. [Lesson transitions](../src/labLesson.ts) own history, round progress and stage prerequisites. [Prediction](../src/labPrediction.ts) handles guesses and skips.
 - [Lab guide rules](../src/labHints.ts) decide which task or control comes next. [useLabGuide](../src/useLabGuide.ts) tracks which hints the learner has seen and handles dismissal, replay and announcements.
@@ -123,8 +123,11 @@ Run `npm run check`, then `npm run preview`. Use a foreground tab under
    Verify that trial 196 remains visible. Repeat and let the run finish.
 2. Reset, then retarget 200 → 150 → 12 before either long seek finishes.
    Check that only trial 12 commits. Start another long seek, navigate to
-   About and return using the plain Play route. Play 2D retains trial 12.
-   Play 3D unmounts and starts a fresh run at trial zero.
+   About and return using the plain Play route. Both Play views retain
+   trial 12, paused, with no pending seek. In Play 3D, also check that the
+   sampler, comparison, layer toggles, rotated and zoomed 3D camera, Log1p
+   or Linear height, and a zoomed and panned Top view survive, and that opening
+   a share link (even the same one twice) starts at trial zero.
 3. In Play 3D with CMA-ES, seek to 200. Change the population size, then
    cancel. The controls and history should return to the committed values.
    Set the population to 12, 10 and 8 in quick succession. The final run

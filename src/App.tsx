@@ -2,9 +2,9 @@ import { TopBar } from "./TopBar";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ChunkLoadComplete } from "./chunkReload";
 import Play2D from "./Play2D";
-import Play3D from "./Play3D";
+import Play3D, { type Play3DSession } from "./Play3D";
 import { playPageHrefs, readRoute, type Route } from "./shareSearch";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, type MouseEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const StepExplanation = lazy(() => import("./StepExplanation"));
 
@@ -20,17 +20,22 @@ function initialTheme(): boolean {
 export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
   const [route, setRoute] = useState(() => {
     const start = initialRoute ?? readRoute(typeof window === "undefined" ? "" : window.location.hash);
-    return { ...start, visit: 0, navigation: 0, visited2D: start.page === "play-2d" };
+    return { ...start, visit: 0, navigation: 0, visited2D: start.page === "play-2d", retained: null as Play3DSession | null };
   });
   const { page } = route;
   // Keep the Lab mounted after the first visit so its stage, progress, and settings survive tab switches.
   const [labVisited, setLabVisited] = useState(page === "lab");
   useEffect(() => { if (page === "lab") setLabVisited(true); }, [page]);
+  // Play 3D unmounts when hidden so no search work keeps running; its committed run and view return on the next visit.
+  const play3DSession = useRef<Play3DSession | null>(null);
+  const retainPlay3D = useCallback((session: Play3DSession) => { play3DSession.current = session; }, []);
   const [algorithmContainer, setAlgorithmContainer] = useState<HTMLDivElement | null>(null);
   const syncRoute = useCallback(() => {
     const next = readRoute(window.location.hash);
+    const retained = next.page === "play-3d" && !next.share ? play3DSession.current : null;
     setRoute((current) => ({
       ...next,
+      retained,
       visited2D: current.visited2D || next.page === "play-2d",
       visit: current.page === next.page && !next.share ? current.visit : current.visit + 1,
       // Play 2D also pauses on hash changes that keep the same page and visit.
@@ -41,15 +46,6 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
     window.addEventListener("hashchange", syncRoute);
     return () => window.removeEventListener("hashchange", syncRoute);
   }, [syncRoute]);
-  function openPlay2D(event: MouseEvent<HTMLAnchorElement>) {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const { pathname, search, hash } = window.location;
-    if (event.currentTarget.pathname !== pathname) return;
-    event.preventDefault();
-    if (!hash) return;
-    window.history.pushState(null, "", `${pathname}${search}`);
-    syncRoute();
-  }
   const [dark, setDark] = useState(initialTheme);
   useEffect(() => {
     const theme = dark ? "dark" : "light";
@@ -58,15 +54,17 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
   }, [dark]);
   return (
     <main className={`page-${page}`}>
-      <TopBar page={page} dark={dark} onPlay2D={openPlay2D} onThemeChange={() => {
+      <TopBar page={page} dark={dark} onThemeChange={() => {
         const next = !dark;
         setDark(next);
         try { localStorage.setItem("tpe-theme", next ? "dark" : "light"); } catch { /* Theme still works without storage. */ }
       }} actionSlot={<div className="lab-header-actions" ref={setAlgorithmContainer} />} />
-      <ErrorBoundary routeKey={`${page}:${route.visit}`} onError={() => setLabVisited(false)}>
+      <ErrorBoundary routeKey={`${page}:${route.visit}`} onError={() => { setLabVisited(false); play3DSession.current = null; }}>
       {(labVisited || page === "lab") && <div hidden={page !== "lab"} className="lab-page"><Suspense fallback={<p>Loading explanation…</p>}><StepExplanation visible={page === "lab"} initialStage={route.page === "lab" ? route.labStage : undefined} stageNavigation={route.navigation} algorithmContainer={page === "lab" ? algorithmContainer : null} />{page === "lab" && <ChunkLoadComplete />}</Suspense></div>}
       <div hidden={page === "about" || page === "lab"} className="play-page">
-      {page === "play-3d" && <Play3D key={route.visit} sharedSettings={route.share} />}
+      {/* Only a new default visit opens after the startup trials; settings links and retained sessions (even at trial 0) do not. */}
+      {page === "play-3d" && <Play3D key={route.visit} sharedSettings={route.share} retained={route.retained}
+        startWithStartup={!route.share && !route.retained} onRetain={retainPlay3D} />}
       {route.visited2D && <Play2D active={page === "play-2d"} hidden={page !== "play-2d"} sharedSettings={page === "play-2d" ? route.share : null}
         visit={route.visit} navigation={route.navigation} />}
       </div>
@@ -102,10 +100,10 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
         <h2>Explore the playground</h2>
         <ul className="explanation-steps">
           <li><strong><a href="#lab">Lab</a>.</strong> Step through one TPE decision from 10 observations to the next trial. Follow the split, kernels, densities, candidates, and final choice while adjusting γ, bandwidth, prior, weights, and candidate count.</li>
-          <li><strong><a href={playPageHrefs["play-2d"]} onClick={openPlay2D}>Play 2D</a>.</strong> Run TPE or GP on one-dimensional objectives. Watch the densities or posterior uncertainty evolve and compare the samplers with each other and with random search.</li>
+          <li><strong><a href={playPageHrefs["play-2d"]}>Play 2D</a>.</strong> Run TPE or GP on one-dimensional objectives. Watch the densities or posterior uncertainty evolve and compare the samplers with each other and with random search.</li>
           <li><strong><a href={playPageHrefs["play-3d"]}>Play 3D</a>.</strong> Run TPE, GP, or CMA-ES on two-dimensional surfaces. Compare multivariate and univariate TPE, add a constraint to TPE, and compare search progress side by side.</li>
         </ul>
-        <p>In Play 2D and Play 3D, <strong>Settings → Share link</strong> copies a URL that reproduces the objective, sampler, seed, settings, and any constraint.</p>
+        <p>In Play 2D and Play 3D, <strong>Settings → Share link</strong> copies a URL that opens the objective, sampler, seed, current settings, comparison selection, and any constraint at trial zero.</p>
         <section className="references" aria-labelledby="references-heading">
           <h2 id="references-heading">References</h2>
           <ol>
