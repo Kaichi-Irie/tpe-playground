@@ -17,6 +17,32 @@ it("opens a direct 3D link without suspending or initializing the hidden 2D work
   expect(html).not.toContain("Suspense");
 });
 
+it.each([
+  ["play-3d", "Play 3D", "#play-3d"],
+  ["play-2d", "Play 2D", "#play-2d"],
+  ["lab", "Lab", "#lab"],
+  ["about", "About", "#about"],
+] as const)("renders short navigation names without input counts on %s", (page, label, href) => {
+  const html = renderToStaticMarkup(<TopBar page={page} dark={false} onThemeChange={() => {}} actionSlot={null} />);
+  const tabs = html.match(/<nav class="app-tabs" aria-label="Pages">(.*?)<\/nav>/)?.[1] ?? "";
+  const menu = html.match(/id="page-picker-menu"[^>]*><nav aria-label="Pages">(.*?)<\/nav>/)?.[1] ?? "";
+
+  expect(html).not.toContain("page-inputs");
+  expect(html).not.toContain("1 input");
+  expect(html).not.toContain("2 inputs");
+  expect(html).toContain(`<button class="page-picker" popoverTarget="page-picker-menu" aria-label="Pages: ${label}"><span>${label}</span><span aria-hidden="true">⌄</span></button>`);
+  for (const nav of [tabs, menu]) {
+    expect(nav.match(/aria-current="page"/g)).toHaveLength(1);
+    expect(nav).toContain(`href="${href}" aria-current="page">${label}<span class="page-check" aria-hidden="true">✓</span></a>`);
+    expect(Array.from(nav.matchAll(/<a href="([^"]+)"[^>]*>([^<]+)<span class="page-check"/g), ([, target, text]) => [target, text])).toEqual([
+      ["#play-3d", "Play 3D"],
+      ["#play-2d", "Play 2D"],
+      ["#lab", "Lab"],
+      ["#about", "About"],
+    ]);
+  }
+});
+
 it.each(["play-2d", "play-3d", "lab"] as const)("includes the source link in the %s page picker", (page) => {
   const html = renderToStaticMarkup(<TopBar page={page} dark={false} onThemeChange={() => {}} actionSlot={null} />);
   expect(html).toMatch(/id="page-picker-menu"[^>]*><nav[^>]*>.*<\/nav><a class="source-link" href="https:\/\/github\.com\/Kaichi-Irie\/tpe-playground"/);
@@ -52,9 +78,9 @@ it("renders the density explorer with playback controls and an empty initial his
   const html = renderToStaticMarkup(<App initialRoute={{ page: "play-2d", share: null }} />);
   expect(html).toContain("About TPE Playground");
   expect(html).toContain('href="#lab"');
-  expect(html).toContain('href="#play-2d" aria-current="page">Play 2D<span class="page-inputs">1 input</span>');
+  expect(html).toContain('href="#play-2d" aria-current="page">Play 2D<span class="page-check" aria-hidden="true">✓</span></a>');
   expect(html).toContain(`href="#play-3d" aria-label="TPE Playground"`);
-  expect(html).toContain('href="#play-3d">Play 3D<span class="page-inputs">2 inputs</span>');
+  expect(html).toContain('href="#play-3d">Play 3D<span class="page-check" aria-hidden="true"></span></a>');
   expect(html).toMatch(/<header\b[^>]*>.*<a class="source-link" href="https:\/\/github\.com\/Kaichi-Irie\/tpe-playground" target="_blank" rel="noopener" aria-label="View source code on GitHub \(opens in a new tab\)"[^>]*><svg\b[^>]*aria-hidden="true"[^>]*><path\b[^>]*><\/path><\/svg><\/a>/);
   expect(html).not.toContain('href="#explain"');
   expect(html).toContain("Minimize f(x)");
@@ -220,7 +246,8 @@ it("shows the GP posterior after stepping and uses live exploration for the next
 
 it("opens the two-input playground at trial zero with a shortcut to the first TPE proposal", () => {
   const html = renderToStaticMarkup(<App />);
-  expect(html).toContain('href="#play-3d" aria-current="page">Play 3D<span class="page-inputs">2 inputs</span>');
+  expect(html).toContain('href="#play-3d" aria-current="page">Play 3D<span class="page-check" aria-hidden="true">✓</span></a>');
+  expect(html).toContain('aria-label="Pages: Play 3D"');
   expect(html).toContain('aria-label="Trial 0 / 200"');
   expect(html).toContain("Try 10 trials");
   expect(html).not.toContain("visual-workspace play-2d");
