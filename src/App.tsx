@@ -74,7 +74,7 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
           <figcaption>tippy</figcaption>
         </figure>
         <h2>About TPE Playground</h2>
-        <p>TPE Playground is an interactive visual guide to <strong>TPE (Tree-structured Parzen Estimator)</strong> and how it compares with <strong>GP (Gaussian process)</strong> and <strong>CMA-ES</strong> on black-box optimization problems. Each evaluation can be expensive, and you have no formula or gradient to guide the search. For example, testing a new learning rate may require training a model from scratch.</p>
+        <p>TPE Playground is an interactive visual guide to <strong>TPE (Tree-structured Parzen Estimator)</strong> and how it compares with <strong>GP (Gaussian process)</strong>, <strong>CMA-ES</strong>, and <strong>Random search</strong> on black-box optimization problems. Each evaluation can be expensive, and you have no formula or gradient to guide the search. For example, testing a new learning rate may require training a model from scratch.</p>
         <p>TPE is the default sampler in <a href="https://optuna.org/">Optuna</a>, a hyperparameter optimization framework. See the <a href="https://arxiv.org/abs/1907.10902">Optuna paper</a>, the <a href="https://optuna.readthedocs.io/en/stable/reference/samplers/generated/optuna.samplers.TPESampler.html">TPESampler docs</a>, and the <a href="https://github.com/optuna/optuna/blob/master/optuna/samplers/_tpe/sampler.py">sampler source</a>.</p>
         <p>This browser-only educational implementation covers single-objective optimization with continuous inputs. <a href="https://github.com/Kaichi-Irie/tpe-playground">View the playground’s source code on GitHub</a>.</p>
         <section className="algorithm-comparison" aria-labelledby="algorithms-heading">
@@ -100,8 +100,8 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
         <h2>Explore the playground</h2>
         <ul className="explanation-steps">
           <li><strong><a href="#lab">Lab</a>.</strong> Step through one TPE decision from 10 observations to the next trial. Follow the split, kernels, densities, candidates, and final choice while adjusting γ, bandwidth, prior, weights, and candidate count.</li>
-          <li><strong><a href={playPageHrefs["play-2d"]}>Play 2D</a>.</strong> Run TPE or GP on one-dimensional objectives. Watch the densities or posterior uncertainty evolve and compare the samplers with each other and with random search.</li>
-          <li><strong><a href={playPageHrefs["play-3d"]}>Play 3D</a>.</strong> Run TPE, GP, or CMA-ES on two-dimensional surfaces. Compare multivariate and univariate TPE, add a constraint to TPE, and compare search progress side by side.</li>
+          <li><strong><a href={playPageHrefs["play-2d"]}>Play 2D</a>.</strong> Run TPE, GP, or Random on one-dimensional objectives. Watch the densities or posterior uncertainty evolve and compare samplers side by side.</li>
+          <li><strong><a href={playPageHrefs["play-3d"]}>Play 3D</a>.</strong> Run TPE, GP, CMA-ES, or Random on two-dimensional surfaces. Compare multivariate and univariate TPE, add constraints to TPE or Random, and compare search progress side by side.</li>
         </ul>
         <p>In Play 2D and Play 3D, <strong>Settings → Share link</strong> copies a URL that opens the objective, sampler, seed, current settings, comparison selection, and any constraint at trial zero.</p>
         <section className="references" aria-labelledby="references-heading">

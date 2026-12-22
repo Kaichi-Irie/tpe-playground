@@ -5,8 +5,12 @@ import { Play3DPerformance, fillingTransition, scheduleFillingSeek, type Filling
 import { ProgressPlot } from "./ProgressPlot";
 import { gpDefaults } from "./gpSettings";
 import { emptyTwoParamGpPlayback, moveTwoParamGpPlayback } from "./twoParamGp";
+import { emptyTwoParamRandomPlayback, moveTwoParamRandomPlayback } from "./randomBaseline";
 import { emptyTwoParamCmaEsPlayback, moveTwoParamCmaEsPlayback, twoParamCmaEsDefaults } from "./twoParamCmaEs";
 import { twoParamDefaultModelSettings, emptyTwoParamPlayback, findTwoParamObjectiveMinimum, moveTwoParamPlayback, twoParamObjectivePresets, twoParamSettings } from "./twoParamTpe";
+
+const randomRow = '<span class="comparison-extra" style="--series-color:var(--sampler-random);--series-dash:7 5" data-dashed="true"><i aria-hidden="true"></i>Random</span>';
+const randomPoint = 'r="4" style="--series-color:var(--sampler-random);--series-dash:7 5" class="extra-progress-point"';
 
 it("extends alternate prefixes, invalidates settings, and aligns rewinds", async ({ onTestFinished }) => {
   vi.useFakeTimers();
@@ -69,7 +73,7 @@ it.each([0, 5])("labels default Play 3D performance as TPE at trial %i", (step) 
   const run = moveTwoParamPlayback(emptyTwoParamPlayback(), step, seed);
   const html = renderToStaticMarkup(<Play3DPerformance {...run} seed={seed} objectivePreset="multimodal" />);
   expect(html).toContain('class="comparison-tpe" data-current="true"><i aria-hidden="true"></i>TPE');
-  expect(html).toContain("Best so far: TPE versus Random search");
+  expect(html).toContain("Best so far: TPE versus Random");
 });
 
 it("compares CMA-ES with Random and explains the constraint limitation", () => {
@@ -78,7 +82,7 @@ it("compares CMA-ES with Random and explains the constraint limitation", () => {
     <Play3DPerformance {...run} seed={42} objectivePreset="rosenbrock" sampler="cmaes" cmaEsSettings={twoParamCmaEsDefaults} constraintPreset={constraintPreset} />,
   );
   const unconstrained = render("none");
-  expect(unconstrained).toContain("Best so far: CMA-ES versus Random search");
+  expect(unconstrained).toContain("Best so far: CMA-ES versus Random");
   expect(unconstrained).toContain("CMA-ES is solid green.");
   expect(unconstrained).toContain('data-sampler="cmaes" style="--comparison-current:var(--sampler-cmaes)"');
   const constrained = render("disk");
@@ -98,7 +102,7 @@ it("uses a reproducible random baseline sharing startup observations for every P
     expect(html).toContain("Performance");
     expect(html).toContain("Best so far");
     expect(html).toContain("Average regret");
-    expect(html).toContain("Random search");
+    expect(html).toContain(randomRow);
     expect(html).toContain("Shown through trial 12");
     expect(html).not.toContain("NaN");
     expect(html).not.toContain("Infinity");
@@ -119,11 +123,11 @@ it("shows each constrained run at infinity until its first feasible trial", () =
   expect(html).toContain(">∞</text>");
   const infinityY = html.match(/<line class="grid"[^>]* y1="([^"]+)"/)?.[1];
   expect(infinityY).toBeDefined();
-  for (const name of ["tpe", "third", "random"]) {
+  for (const name of ["tpe", "third", "extra"]) {
     expect(html).toContain(`${name}-progress-line`);
   }
   expect(html).toContain(`cy="${infinityY}" r="4" class="third-progress-point"`);
-  expect(html).toContain(`cy="${infinityY}" r="5" class="random-progress-point"`);
+  expect(html).toContain(`cy="${infinityY}" ${randomPoint}`);
   expect(html).toContain(`cy="${infinityY}" r="3" class="tpe-progress-point"`);
   const atFirstFeasible = render(11);
   expect(atFirstFeasible).toContain('class="comparison-num">1 / 11</td>');
@@ -132,8 +136,8 @@ it("shows each constrained run at infinity until its first feasible trial", () =
   // A long jump initially leaves the alternate score empty until its seek resolves.
   const pending = render(63);
   expect(pending).not.toContain("third-progress-point");
-  expect(pending).toContain(`cy="${infinityY}" r="5" class="random-progress-point"`);
-  expect(render(64)).not.toContain(`cy="${infinityY}" r="5" class="random-progress-point"`);
+  expect(pending).toContain(`cy="${infinityY}" ${randomPoint}`);
+  expect(render(64)).not.toContain(`cy="${infinityY}" ${randomPoint}`);
 
   const firstTrialHtml = render(1);
   expect(firstTrialHtml).toContain(">∞</text>");
@@ -197,7 +201,7 @@ it("compares GP with Random in purple and labels random-only GP runs", () => {
     <Play3DPerformance {...run} seed={42} objectivePreset="multimodal" sampler="gp" gpSettings={gpSettings} constraintPreset={constraintPreset} />,
   );
   const html = render();
-  expect(html).toContain("Best so far: GP versus Random search");
+  expect(html).toContain("Best so far: GP versus Random");
   expect(html).toContain("GP is solid purple.");
   expect(html).toContain('data-sampler="gp" style="--comparison-current:var(--sampler-gp)"');
   expect(render({ ...gpDefaults, startupTrials: twoParamSettings.count })).toContain("Random only is solid purple.");
@@ -221,7 +225,7 @@ it("shows infinity and feasible counts for constrained runs without feasible tri
   expect(html).toContain("Feasible</th>");
   expect(html).toContain('class="comparison-num">∞</td>');
   expect(html).toContain('class="comparison-num">0 / 1</td>');
-  expect(html).not.toContain("random-progress-line");
+  expect(html).not.toContain("sampler-random);--series-dash");
   expect(html).toContain('aria-label="Samplers shown"');
   expect(html).toContain('class="compare-chip"');
 });
@@ -241,4 +245,52 @@ it("labels retained GP proposals and rewound random history correctly", () => {
 it("shows small signed best values in the scoreboard", () => {
   const html = renderToStaticMarkup(<ProgressPlot title="Progress" definition="" tpe={[1]} currentLabel="GP" tpeBest={[-0.00001]} />);
   expect(html).toContain("-1.0e-5");
+});
+
+it.each(["none", "disk"] as const)("shows focused Random with constraint %s against TPE without self-comparison or filling curves", (constraintPreset) => {
+  const seed = 42;
+  const random = moveTwoParamRandomPlayback(emptyTwoParamRandomPlayback(), 64, seed, "multimodal", constraintPreset);
+  const tpe = moveTwoParamPlayback(emptyTwoParamPlayback(), 12, seed, "multivariate", { constraintPreset });
+  const seek = vi.spyOn(seeking, "seekTwoParamPlayback");
+  try {
+    // An invalid seed proves no Random baseline is sampled for the focused view.
+    const render = (count: number, compare: ("tpe" | "random" | "gp")[] = ["tpe"]) => renderToStaticMarkup(<Play3DPerformance trials={random.trials.slice(0, count)} seed={-1} objectivePreset="multimodal" sampler="random"
+      constraintPreset={constraintPreset} comparedTrials={[{ id: "tpe", trials: tpe.trials.slice(0, count) }]} compare={compare} onCompareChange={() => {}} onFocusSampler={() => {}} />);
+    const html = render(12, ["tpe", "random"]);
+    expect(html).toContain('data-sampler="random" style="--comparison-current:var(--sampler-random)"');
+    expect(html).toContain('class="comparison-tpe" data-current="true"><i aria-hidden="true"></i>Random<span class="comparison-viewing-tag">Viewing</span>');
+    expect(html).toContain("Best so far: Random versus TPE");
+    expect(html).toContain("Random is solid gray. TPE is solid blue.");
+    expect(html).toContain('title="Switch main view to TPE"');
+    expect(html).not.toContain('title="Switch main view to Random"');
+    expect(html).not.toContain("sampler-random);--series-dash");
+    expect(html).not.toMatch(/Filling (on|off)|Random only|comparison-third|third-progress|does not support constraints\. Remove/);
+    if (constraintPreset === "none") {
+      expect(html).toContain("Average regret");
+      expect(html).not.toContain("Feasible</th>");
+      expect(html).not.toContain('disabled=""');
+    } else {
+      // Random and TPE share an all-infeasible startup; Random's first feasible trial is 64.
+      expect(html).toContain("Feasible</th>");
+      expect(html).not.toContain("Average regret");
+      expect(html).toContain(">∞</text>");
+      expect(html).toContain('class="comparison-num">∞</td>');
+      expect(html).toContain('class="comparison-num">0 / 12</td>');
+      expect(html).toContain('disabled="" title="GP does not support constraints"');
+      expect(html).toContain('disabled="" title="CMA-ES does not support constraints"');
+      expect(render(63)).toContain('class="comparison-num">0 / 63</td>');
+      expect(render(64)).toContain('class="comparison-num">1 / 64</td>');
+      expect(seek).not.toHaveBeenCalled();
+    }
+  } finally { seek.mockRestore(); }
+});
+
+it("orders the Random baseline by the compare selection for other focused samplers", () => {
+  const run = moveTwoParamGpPlayback(emptyTwoParamGpPlayback(), 3, 42);
+  const tpe = moveTwoParamPlayback(emptyTwoParamPlayback(), 3, 42);
+  const html = renderToStaticMarkup(<Play3DPerformance {...run} seed={42} objectivePreset="multimodal" sampler="gp" gpSettings={gpDefaults}
+    comparedTrials={[{ id: "tpe", trials: tpe.trials }]} compare={["random", "tpe"]} onCompareChange={() => {}} onFocusSampler={() => {}} />);
+  expect(html).toContain("Best so far: GP, Random, TPE");
+  expect(html).toContain('title="Switch main view to Random"');
+  expect(html).toContain("Random is dashed gray.");
 });

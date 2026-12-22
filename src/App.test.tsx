@@ -143,6 +143,8 @@ it("renders the About guide with four headings, algorithm rows, and reading link
   expect(article).toContain('<a href="#lab">Lab</a>');
   expect(article).toContain('<a href="#play-2d">Play 2D</a>');
   expect(article).toContain('<a href="#play-3d">Play 3D</a>');
+  expect(article).toContain("Run TPE, GP, or Random on one-dimensional objectives.");
+  expect(article).toContain("Run TPE, GP, CMA-ES, or Random on two-dimensional surfaces.");
   expect(article).toContain("<strong>joint</strong>");
   expect(article).toContain("<strong>Settings → Share link</strong>");
   expect(article).toContain('aria-labelledby="algorithms-heading"');

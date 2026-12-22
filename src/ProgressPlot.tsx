@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { formatBest, comparisonAxis, comparisonFloor, comparisonTrialAxis } from "./comparison";
-import { getCompareSampler, getSampler, type SamplerId } from "./samplers";
+import { getSampler, type SamplerId } from "./samplers";
 import { useChartTypeScale } from "./usePlotSize";
 
 type Series = readonly (number | null)[];
@@ -75,22 +75,24 @@ export function ProgressPlot({ title, definition, tpe, random, third, currentLab
   const height = Math.max(third || extraSeries.length > 0 ? 236 : 260, Math.min(420, width / 1.8));
   const plot = { left: 62 * typeScale, right: width - 20 * typeScale, top: 24 * typeScale, bottom: height - 52 * typeScale };
   const centerX = (plot.left + plot.right) / 2;
-  const step = Math.max(tpe.length, random?.length ?? 0, third?.values.length ?? 0, ...extraSeries.map(({ values }) => values.length));
+  // Random renders through the separate prop only when it is neither focused nor already compared.
+  const randomValues = random !== undefined && currentSampler !== "random" && !extraSeries.some(({ id }) => id === "random") ? random : undefined;
+  const step = Math.max(tpe.length, randomValues?.length ?? 0, third?.values.length ?? 0, ...extraSeries.map(({ values }) => values.length));
   if (inspectionInvalidated(active, wasActive, pinnedTrial, step)) {
     setPinnedTrial(null);
     setHoverFraction(null);
   }
   const trialAxis = comparisonTrialAxis(step);
   const trialX = (trial: number) => plot.left + (trial - 1) / (trialAxis.upper - 1) * (plot.right - plot.left);
-  const randomLabel = third ? "Random" : "Random search";
-  const randomSampler = getCompareSampler("random");
+  const randomSampler = getSampler("random");
   const series: { name: string; label: string; values: Series; radius: number; colorName: string; line: string; style?: CSSProperties; bestValues?: readonly (number | null)[]; feasibleCounts?: readonly number[]; onSelect?: () => void }[] = [
-    ...(random !== undefined ? [{ name: "random", label: randomLabel, values: random, bestValues: randomBest, feasibleCounts: randomFeasible, radius: 5, colorName: randomSampler.colorName, line: "dashed" }] : []),
-    ...(third ? [{ name: "third", ...third, radius: 4, colorName: "purple", line: "dotted" }] : []),
+    ...(randomValues !== undefined ? [{ name: "random", label: randomSampler.label, values: randomValues, bestValues: randomBest, feasibleCounts: randomFeasible, radius: 5, colorName: randomSampler.colorName, line: "dashed" }] : []),
     ...[...extraSeries].reverse().map(({ id, label, values, colorName, colorToken, dashed, bestValues, feasibleCounts, onSelect }) => ({
       name: `extra-${id}`, label, values, bestValues, feasibleCounts, onSelect, radius: 4, colorName, line: dashed ? "dashed" : "solid",
       style: { "--series-color": `var(${colorToken})`, "--series-dash": dashed ? "7 5" : "none" } as CSSProperties,
     })),
+    // The current run's alternate setting stays next to it in the legend.
+    ...(third ? [{ name: "third", ...third, radius: 4, colorName: "purple", line: "dotted" }] : []),
     { name: "tpe", label: currentLabel, values: tpe, bestValues: tpeBest, feasibleCounts: tpeFeasible, radius: 3, colorName: sampler.colorName, line: "solid" },
   ];
   const legend = [...series].reverse();
@@ -106,7 +108,7 @@ export function ProgressPlot({ title, definition, tpe, random, third, currentLab
   const inspectedTrial = activePinned ?? hoveredTrial;
   const displayTrial = inspectedTrial ?? step;
   const seriesTitle = legend.length === 1 ? legend[0].label
-    : legend.length === 2 && !third && !extraSeries.length && random !== undefined ? `${currentLabel} versus ${randomLabel}`
+    : legend.length === 2 && !third ? `${legend[0].label} versus ${legend[1].label}`
     : legend.map(({ label }) => label).join(", ");
   const showBest = legend.some((item) => item.bestValues !== undefined);
   const showFeasible = legend.some((item) => item.feasibleCounts !== undefined);

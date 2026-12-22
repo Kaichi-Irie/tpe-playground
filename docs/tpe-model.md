@@ -180,3 +180,5 @@ compatibility claims):
 - [Optuna Parzen estimator](https://github.com/optuna/optuna/blob/master/optuna/samplers/_tpe/parzen_estimator.py)
 - [Rustuna sampler contract](https://github.com/optuna/rustuna/blob/main/rustuna_core/src/sampler.rs)
 - [Rustuna TPE observations and sampling](https://github.com/optuna/rustuna/blob/main/rustuna_sampler/src/tpe/sampler.rs)
+
+Uniform Random draws each point independently and uniformly across the continuous box using `sampleUniformPoint` on the same NumPy `RandomState(seed)` stream used for TPE/GP startup. It has no startup phase or fitted model, evaluates constraints without rejection, and reproduces identical prefixes when stepping or rewinding.
