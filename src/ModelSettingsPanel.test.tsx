@@ -69,9 +69,9 @@ it("keeps dialog actions in the footer and the seed in Experiment", () => {
 
   const footer = html.match(/class="settings-dialog-footer">([\s\S]*?)<\/div>/)?.[1];
   expect(footer).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Reset model defaults"/);
-  expect(html).toContain("Copy settings");
-  expect(html).toContain("Copy replay");
-  expect(html).toContain("Settings start at trial zero. Replay lets you inspect completed trials and selected comparisons.");
+  expect(footer).toContain('Share<span class="share-search-link-word"> link</span></button>');
+  for (const text of ["Copy replay", "Copy settings", "View recorded trials"]) expect(footer).not.toContain(text);
+  expect(html).toContain("Changing the problem or seed starts over. Rewinding discards later trials.");
   expect(html).toContain("Tuning this sampler affects future trials.");
 
   const experiment = html.match(/<legend>Experiment<\/legend>([\s\S]*?)<\/fieldset>/)?.[1];
