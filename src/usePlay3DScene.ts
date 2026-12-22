@@ -59,7 +59,8 @@ export function usePlay3DScene(props: Play3DSceneInput, layout: Layout) {
   // Keep compact-screen detail stable while dragging: reuse the resting mesh
   // instead of flattening peaks and rebuilding topology at each drag boundary.
   const stride = compact ? 2 : 1;
-  const objectiveMesh = useMemo(() => isTop || !objectiveVisible ? [] : twoParamSurfaceMesh(objectiveView.grid, stride,
+  // Skipping samples of a stepped grid would split breakpoint pairs and slope its cliffs.
+  const objectiveMesh = useMemo(() => isTop || !objectiveVisible ? [] : twoParamSurfaceMesh(objectiveView.grid, objectiveView.stepped ? 1 : stride,
     (point) => objectiveHeight(point.objective)), [isTop, objectiveVisible, objectiveView, stride, heightScale]);
   const densityMeshes = useMemo(() => measurePlay3D("density-grid-mesh", () => {
     const mesh = (key: "good" | "bad" | "acquisition") => {

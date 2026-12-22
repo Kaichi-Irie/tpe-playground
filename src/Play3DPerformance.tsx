@@ -9,7 +9,7 @@ import { ComparisonPanel, type ComparedTrials } from "./ProgressComparison";
 import { PanelClose } from "./PanelClose";
 import { getSampler, type SamplerId, type CompareSamplerId } from "./samplers";
 import type { TwoParamCmaEsProposal, TwoParamCmaEsSettings } from "./twoParamCmaEs";
-import { twoParamDefaultModelSettings, emptyTwoParamPlayback, findTwoParamObjectiveMinimum, moveTwoParamPlayback, twoParamSettings, type DensityMode, type TwoParamModelSettings, type TwoParamObjectivePreset, type TwoParamSearchSettings, type TwoParamPlayback, type TwoParamTrial } from "./twoParamTpe";
+import { twoParamDefaultModelSettings, emptyTwoParamPlayback, findTwoParamObjectiveOptimum, moveTwoParamPlayback, twoParamSettings, type DensityMode, type TwoParamModelSettings, type TwoParamObjectivePreset, type TwoParamSearchSettings, type TwoParamPlayback, type TwoParamTrial } from "./twoParamTpe";
 
 const asMetricTrials = (values: readonly TwoParamTrial[]) => values.map((trial) => ({ id: trial.id, x: trial.x1, y: trial.value, feasible: trial.violation === 0 }));
 
@@ -81,7 +81,8 @@ export const Play3DPerformance = memo(function Play3DPerformance({ baseline, tri
 }) {
   const samplerDef = getSampler(sampler);
   const unsupported = !samplerDef.supportsConstraints && constraintPreset !== "none";
-  const minimum = useMemo(() => unsupported ? 0 : findTwoParamObjectiveMinimum(objectivePreset, constraintPreset), [unsupported, objectivePreset, constraintPreset]);
+  const optimum = useMemo(() => unsupported ? null : findTwoParamObjectiveOptimum(objectivePreset, constraintPreset), [unsupported, objectivePreset, constraintPreset]);
+  const minimum = optimum?.value ?? 0;
   const showRandom = compare?.includes("random") ?? true;
   const randomTrials = useMemo(() => unsupported || !showRandom ? []
     : asMetricTrials(baseline ?? randomTwoParamTrials(seed, objectivePreset, constraintPreset)),
@@ -108,5 +109,5 @@ export const Play3DPerformance = memo(function Play3DPerformance({ baseline, tri
   return <ComparisonPanel showRandom={showRandom} compareControls={compare && onCompareChange ? { page: "play-3d", selected: compare, onChange: onCompareChange, constrained: constraintPreset !== "none" } : undefined} trials={currentTrials} currentLabel={currentLabel} currentSampler={sampler} randomTrials={randomTrials} minimum={minimum} relative={false}
     comparedTrials={comparedTrials?.map(({ id, trials: samples }) => ({ id, trials: asMetricTrials(samples) }))}
     onFocusSampler={onFocusSampler} onSeek={onSeek}
-    approximate={constraintPreset === "none" && objectivePreset === "multimodal"} constrained={constrained} />;
+    approximate={optimum !== null && !optimum.exact} constrained={constrained} />;
 });

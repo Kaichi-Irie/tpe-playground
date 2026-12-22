@@ -443,3 +443,17 @@ it("opens a constrained GP link with the objective visible and GP playback block
     buildView.mockRestore();
   }
 });
+
+it("renders objective choices, descriptions and structured optimum markers", () => {
+  const initial = renderToStaticMarkup(<Play3D />);
+  for (const objective of Object.values(twoParam.twoParamObjectivePresets)) expect(initial).toContain(objective.label);
+  expect(initial).toContain('class="objective-prompt"');
+  for (const initialViewMode of ["3d", "top"] as const) {
+    const branin = renderToStaticMarkup(<Play3D initialViewMode={initialViewMode} sharedSettings={new URLSearchParams("preset=branin")} />);
+    for (const n of [1, 2, 3]) expect(branin).toContain(`Optimum ${n}/3`);
+    for (const constraint of ["none", "disk"] as const) {
+      const html = renderToStaticMarkup(<Play3D initialViewMode={initialViewMode} sharedSettings={new URLSearchParams(`preset=staircase&constraint=${constraint}`)} />);
+      expect(html).toMatch(/<g[^>]*class="optimum-play-3d optimum-plateau-play-3d"[^>]*>[^]*?<polygon/);
+    }
+  }
+});

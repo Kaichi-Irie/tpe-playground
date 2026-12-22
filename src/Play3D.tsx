@@ -20,6 +20,7 @@ import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { buildTwoParamView, twoParamDefaultModelSettings, getTwoParamObjective, twoParamObjectivePresets, proposeTwoParamTrial, twoParamProposalFromTrace, twoParamSettings, type DensityMode, type TwoParamObjectivePreset, type TwoParamModelSettings } from "./twoParamTpe";
+import type { TwoParamObjectiveDefinition } from "./twoParamObjectives";
 import { getSampler, samplersForPage } from "./samplers";
 import { buildTwoParamCmaEsView, type TwoParamSampler } from "./twoParamCmaEs";
 import { Play3DConstraintSettings } from "./Play3DConstraintSettings";
@@ -111,7 +112,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
     search.changeSampler(next);
   }
 
-  const objectiveDefinition = getTwoParamObjective(objectivePreset);
+  const objectiveDefinition: TwoParamObjectiveDefinition = getTwoParamObjective(objectivePreset);
   function editSettings(next: TwoParamModelSettings) {
     if (next.gamma !== settings.gamma) guide.retire("gamma");
     if (next.bandwidth !== settings.bandwidth) guide.retire("bandwidth");
@@ -213,7 +214,14 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
   const experimentSettings = <>
     <div className="scene-toolbar-group">
       <div className="objective-picker parameter">
-        <div className="parameter-label"><label htmlFor="objective-preset-play-3d">Objective</label><Help label="Play 3D objective preset"><strong>{objectiveDefinition.label}</strong><br />{objectiveDefinition.description} Minimize over <HelpMath inline tex="[-5,5]^2" />:<HelpMath tex={objectiveDefinition.formula} />Changing it restarts the search.</Help></div><select id="objective-preset-play-3d" value={objectivePreset} onChange={(event) => search.changeObjective(event.target.value as TwoParamObjectivePreset)}>{(Object.keys(twoParamObjectivePresets) as TwoParamObjectivePreset[]).map((preset) => <option key={preset} value={preset}>{twoParamObjectivePresets[preset].label}</option>)}</select>
+        <div className="parameter-label"><label htmlFor="objective-preset-play-3d">Objective</label><Help label="Play 3D objective preset">
+          <strong>{objectiveDefinition.label}</strong><br />
+          Minimize over <HelpMath inline tex="[-5,5]^2" />:<HelpMath tex={objectiveDefinition.formula} />
+          {objectiveDefinition.formulaNote && <>{objectiveDefinition.formulaNote}<br /></>}
+          Changing it restarts the search.
+        </Help></div>
+        <select id="objective-preset-play-3d" value={objectivePreset} onChange={(event) => search.changeObjective(event.target.value as TwoParamObjectivePreset)}>{(Object.keys(twoParamObjectivePresets) as TwoParamObjectivePreset[]).map((preset) => <option key={preset} value={preset}>{twoParamObjectivePresets[preset].label}</option>)}</select>
+        <p className="objective-prompt">{objectiveDefinition.description}</p>
       </div>
     </div>
     <Play3DConstraintSettings preset={constraintPreset} infeasibleFilling={settings.infeasibleFilling ?? true} onPresetChange={changeConstraint}
@@ -257,10 +265,10 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
       </> : isTop ? <>
         <p>Hover or tap the map to inspect coordinates and values. Use + / − to zoom, then drag or use arrow keys to pan.</p>
         <p>Lines trace equal values of the objective and visible fitted layers. Stronger shading marks higher values within each fitted layer. When Acquisition has positive values, it highlights regions where ℓ(x) &gt; g(x).</p>
-        <p>{constrained ? "The diamond marks the constrained optimum and the boundary outlines the feasible region. ✕ marks infeasible trials. KDEs appear after 2 observations if Good has trials or a prior." : "The diamond marks the optimum (estimated for Multimodal). KDEs appear after 2 observations."} The hollow marker is the next evaluation. {mode === "univariate" ? "When TPE proposes, axis ticks show per-coordinate candidates and dashed lines combine their winners." : "When TPE proposes, dots show sampled candidates and the ringed anchor marks the winner."}</p>
+        <p>{constrained ? "The diamond (or dashed plateau) marks the constrained optimum and the boundary outlines the feasible region. ✕ marks infeasible trials. KDEs appear after 2 observations if Good has trials or a prior." : "The diamond (or dashed plateau) marks the optimum. KDEs appear after 2 observations."} The hollow marker is the next evaluation. {mode === "univariate" ? "When TPE proposes, axis ticks show per-coordinate candidates and dashed lines combine their winners." : "When TPE proposes, dots show sampled candidates and the ringed anchor marks the winner."}</p>
       </> : <>
       <p>Drag or use arrow keys to rotate; + / − to zoom. Hover the surface or focus an observation to read its values.</p>
-      <p>The faint surface is the objective; {constrained ? "the diamond marks the constrained optimum and the boundary outlines the feasible region. ✕ marks infeasible trials. KDEs appear after 2 observations if Good has trials or a prior." : "the diamond marks its optimum (estimated for Multimodal). KDEs appear after 2 observations."} The hollow marker is the next evaluation. {mode === "univariate" ? "When TPE proposes, axis ticks show per-coordinate candidates and dashed floor lines combine their winners." : "When TPE proposes, floor dots show sampled candidates and the ringed anchor marks the winner."}</p>
+      <p>The faint surface is the objective; {constrained ? "the diamond (or dashed plateau) marks the constrained optimum and the boundary outlines the feasible region. ✕ marks infeasible trials. KDEs appear after 2 observations if Good has trials or a prior." : "the diamond (or dashed plateau) marks the optimum. KDEs appear after 2 observations."} The hollow marker is the next evaluation. {mode === "univariate" ? "When TPE proposes, axis ticks show per-coordinate candidates and dashed floor lines combine their winners." : "When TPE proposes, floor dots show sampled candidates and the ringed anchor marks the winner."}</p>
       <p>Heights are rescaled to share one view: Linear keeps relative heights; Log1p expands the valley floor. Scaling never changes the optimizer, and hover shows original values.</p>
       </>}
     </div></details>

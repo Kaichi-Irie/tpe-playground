@@ -242,3 +242,13 @@ it("shows small signed best values in the scoreboard", () => {
   const html = renderToStaticMarkup(<ProgressPlot title="Progress" definition="" tpe={[1]} currentLabel="GP" tpeBest={[-0.00001]} />);
   expect(html).toContain("-1.0e-5");
 });
+
+it("explains numerically estimated optimum references", () => {
+  for (const [objectivePreset, constraintPreset, estimated] of [
+    ["multimodal", "none", true], ["narrow", "none", true], ["rosenbrock", "disk", true], ["rastrigin", "band", true],
+    ["quadratic", "halfplane", false], ["rotated", "band", false], ["branin", "halfplane", false], ["staircase", "disk", false],
+  ] as const) {
+    const html = renderToStaticMarkup(<Play3DPerformance {...emptyTwoParamPlayback()} seed={42} objectivePreset={objectivePreset} constraintPreset={constraintPreset} />);
+    expect(html.includes("The optimum reference is numerically estimated.")).toBe(estimated);
+  }
+});

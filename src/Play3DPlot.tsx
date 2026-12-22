@@ -62,7 +62,7 @@ export interface Play3DPlotProps extends Play3DSceneInput {
 }
 
 export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
-  const { viewMode, setViewMode, onRotate, rotateGuideId, initialCamera, onCameraChange, setInspection, objectivePreset, constraintPreset,
+  const { viewMode, setViewMode, onRotate, rotateGuideId, initialCamera, onCameraChange, setInspection, constraintPreset,
     sampler, model, gpModel, cmaEsModel, gpAcquisitionName, proposal, nextPoint, visible, gpVisible, cmaEsVisible } = props;
   const isGp = sampler === "gp", isCmaEs = sampler === "cmaes";
   const constrained = constraintPreset !== "none";
@@ -191,12 +191,40 @@ export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
   const optimumMarker = (() => {
     if (!objectiveVisible) return null;
     const optimum = objectiveView.optimum;
-    const p = projectTrial(optimum.x1, optimum.x2, optimum.value);
-    if (isTop && !topLayout.contains(p.x, p.y)) return null;
-    const label = `${constrained ? "Constrained optimum" : objectivePreset === "multimodal" ? "Estimated optimum" : "Optimum"} · x₁ = ${optimum.x1.toFixed(3)}, x₂ = ${optimum.x2.toFixed(3)} · f(x) = ${optimum.value.toPrecision(4)}`;
-    return <g className="optimum-play-3d" role="img" tabIndex={0} aria-label={label} {...markerEvents(label)}>
-      <title>{label}</title><path d={`M${p.x},${p.y - 7} l7,7 l-7,7 l-7,-7 Z`} /><text x={p.x + 12 * labelScale} y={p.y - 12 * labelScale}>{constrained ? "Constrained optimum" : `Optimum (${optimum.x1.toFixed(objectivePreset === "multimodal" ? 2 : 1)}, ${optimum.x2.toFixed(objectivePreset === "multimodal" ? 2 : 1)})`}</text>
-    </g>;
+    const value = optimum.value.toPrecision(4);
+    if (optimum.kind === "region" && optimum.region) {
+      const outline = optimum.region.map(([x1, x2]) => projectTrial(x1, x2, optimum.value));
+      const xs = outline.map((p) => p.x), ys = outline.map((p) => p.y);
+      if (isTop && (Math.max(...xs) < plotX || Math.min(...xs) > plotX + plotSize
+        || Math.max(...ys) < plotY || Math.min(...ys) > plotY + plotSize)) return null;
+      const center = projectTrial(optimum.x1, optimum.x2, optimum.value);
+      const small = Math.max(...xs) - Math.min(...xs) < 48 * labelScale || Math.max(...ys) - Math.min(...ys) < 24 * labelScale;
+      const flip = isTop && center.x > plotX + plotSize * 0.65;
+      const label = `${constrained ? "Constrained optimal plateau" : "Optimal plateau"} · f(x) = ${value}`;
+      return <g className="optimum-play-3d optimum-plateau-play-3d" role="img" tabIndex={0} aria-label={label} {...markerEvents(label)}>
+        <title>{label}</title><polygon points={outline.map((p) => `${p.x},${p.y}`).join(" ")} />
+        {(!isTop || topLayout.contains(center.x, center.y)) && (small
+          ? <text x={center.x + (flip ? -12 : 12) * labelScale} y={Math.min(...ys) - 10 * labelScale} textAnchor={flip ? "end" : undefined}>{constrained ? "Constrained plateau" : "Optimal plateau"}</text>
+          : <text x={center.x} y={center.y} textAnchor="middle" dominantBaseline="central">{constrained ? "Constrained plateau" : "Optimal plateau"}</text>)}
+      </g>;
+    }
+    const prefix = constrained ? (optimum.exact ? "Constrained optimum" : "Estimated constrained optimum")
+      : (optimum.exact ? "Optimum" : "Estimated optimum");
+    const digits = optimum.exact ? 1 : 2;
+    const count = optimum.points.length;
+    return optimum.points.map(({ x1, x2 }, index) => {
+      const p = projectTrial(x1, x2, optimum.value);
+      if (isTop && !topLayout.contains(p.x, p.y)) return null;
+      const several = optimum.kind === "points";
+      const label = `${prefix}${several ? ` ${index + 1} of ${count}` : ""} · x₁ = ${x1.toFixed(3)}, x₂ = ${x2.toFixed(3)} · f(x) = ${value}`;
+      const text = several ? `Optimum ${index + 1}/${count}`
+        : constrained ? "Constrained optimum" : `Optimum (${x1.toFixed(digits)}, ${x2.toFixed(digits)})`;
+      // Top view clips at the plot edge, so labels on the right third extend left.
+      const flip = isTop && p.x > plotX + plotSize * 0.65;
+      return <g key={index} className="optimum-play-3d" role="img" tabIndex={0} aria-label={label} {...markerEvents(label)}>
+        <title>{label}</title><path d={`M${p.x},${p.y - 7} l7,7 l-7,7 l-7,-7 Z`} /><text x={p.x + (flip ? -12 : 12) * labelScale} y={p.y - 12 * labelScale} textAnchor={flip ? "end" : undefined}>{text}</text>
+      </g>;
+    });
   })();
   const meanMarker = (() => {
     if (!cmaEsSnapshot || !cmaEsVisible.meanPath) return null;

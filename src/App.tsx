@@ -114,6 +114,10 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
             <li>Watanabe &amp; Irie · 2026 preprint · <a href="https://arxiv.org/abs/2606.09889">Optuna’s joint-density constraint handling</a></li>
             <li>Rasmussen &amp; Williams · MIT Press 2006 · <a href="https://gaussianprocess.org/gpml/">Gaussian Processes for Machine Learning</a></li>
             <li>Hansen · 2016 tutorial · <a href="https://arxiv.org/abs/1604.00772">The CMA Evolution Strategy</a></li>
+            <li>Rosenbrock · 1960 · The Computer Journal · An automatic method for finding the greatest or least value of a function</li>
+            <li>Dixon &amp; Szegő · 1978 · Towards Global Optimisation 2 · The global optimization problem: an introduction (Branin function)</li>
+            <li>Mühlenbein, Schomisch &amp; Born · 1991 · Parallel Computing · The parallel genetic algorithm as function optimizer (Rastrigin benchmark)</li>
+            <li>Hansen et al. · 2009 · COCO / BBOB noiseless testbed (rotated ill-conditioned functions)</li>
           </ol>
         </section>
       </article>

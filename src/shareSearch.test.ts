@@ -502,3 +502,12 @@ describe("share links after a mid-run setting change", () => {
     expect(replayed).toEqual(moveTwoParamPlayback(emptyTwoParamPlayback(), 50, seed, mode, config(latest)));
   });
 });
+
+it("round-trips every Play 3D preset with each sampler and TPE constraints", () => {
+  for (const preset of Object.keys(twoParamObjectivePresets) as TwoParamObjectivePreset[]) {
+    for (const sampler of ["tpe", "gp", "cmaes"] as const) for (const constraint of sampler === "tpe" ? ["none", "disk", "band", "halfplane"] as const : ["none"] as const) {
+      const url = createShareUrl(pageUrl, sampler === "tpe" ? { page: "play-3d", preset, sampler, constraint, mode: "multivariate", settings: play3DDefaults.settings } : sampler === "gp" ? { page: "play-3d", preset, sampler, constraint, gpSettings: gpDefaults } : { page: "play-3d", preset, sampler, constraint }, 7);
+      expect(decodePlay3D(readRoute(new URL(url).hash).share)).toMatchObject({ preset, sampler, constraint, seed: 7 });
+    }
+  }
+});

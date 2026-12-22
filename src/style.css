@@ -614,6 +614,7 @@ header { height: 64px; padding: 10px 0; border: 0; }
 .play-3d .objective-picker > label { font-size: var(--type-sm); color: var(--muted); }
 .play-3d .objective-picker select { max-width: 145px; }
 .play-3d .objective-picker .help-trigger { width: 20px; height: 20px; }
+.play-3d .objective-prompt { grid-column: 1 / -1; margin: 4px 0 0; font-size: var(--type-xs); line-height: 1.4; color: var(--muted); }
 .play-3d .view-controls { top: 12px; bottom: auto; }
 .play-3d .scaling-play-3d { top: auto; bottom: 74px; left: 20px; right: auto; }
 .play-3d .scaling-content { left: 0; right: auto; top: auto; bottom: calc(100% + 8px); }
@@ -649,6 +650,10 @@ header { height: 64px; padding: 10px 0; border: 0; }
 .play-3d .optimum-play-3d text { fill: var(--text); font-size: calc(12 * var(--chart-px)); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
 .play-3d .optimum-play-3d:focus { outline: none; }
 .play-3d .optimum-play-3d:focus path { stroke: var(--accent); stroke-width: 3; }
+/* Only the outline takes the pointer, so trials and values inside stay inspectable. */
+.play-3d .optimum-plateau-play-3d polygon { fill: color-mix(in srgb, var(--objective) 14%, transparent); stroke: var(--objective); stroke-width: 2; stroke-dasharray: 5 3; vector-effect: non-scaling-stroke; pointer-events: stroke; }
+.play-3d .optimum-plateau-play-3d text { pointer-events: none; }
+.play-3d .optimum-plateau-play-3d:focus polygon { stroke: var(--accent); stroke-width: 3; }
 
 /* Start with playback, then observe the plot and experiment with the model. */
 .visual-workspace .canvas-controls { position: absolute; top: 12px; left: 24px; right: 24px; z-index: 4; display: flex; align-items: center; gap: 18px; }
