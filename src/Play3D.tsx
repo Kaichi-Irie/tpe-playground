@@ -73,12 +73,14 @@ type Play3DProps = {
   /** Restores a previous visit; ignored for share links, which always start fresh at trial 0. */
   retained?: Play3DSession | null;
   onRetain?: (session: Play3DSession) => void;
+  /** Starts a fresh unshared visit after the default startup trials; ignored for share links and retained sessions. */
+  startWithStartup?: boolean;
 };
 
-export default function Play3D({ sharedSettings = null, initialViewMode = "3d", retained = null, onRetain }: Play3DProps = {}) {
+export default function Play3D({ sharedSettings = null, initialViewMode = "3d", retained = null, onRetain, startWithStartup = true }: Play3DProps = {}) {
   const restored = sharedSettings ? null : retained;
   const [inspection, setInspection] = useState("");
-  const search = usePlay3DSearch(sharedSettings, setInspection, restored?.search);
+  const search = usePlay3DSearch(sharedSettings, setInspection, restored?.search, startWithStartup && !sharedSettings && !restored);
   const {
     sampler, compare, mode, seed, objectivePreset, constraintPreset, settings, searchSettings, gpSettings, cmaEsSettings, cmaEsDraft,
     activePlayback, step, complete, unsupported, comparedTrials, controls,

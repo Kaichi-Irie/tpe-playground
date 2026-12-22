@@ -67,7 +67,9 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
       {(labVisited || page === "lab") && <div hidden={page !== "lab"} className="lab-page"><Suspense fallback={<p>Loading explanation…</p>}><StepExplanation visible={page === "lab"} initialStage={route.page === "lab" ? route.labStage : undefined} stageNavigation={route.navigation} algorithmContainer={page === "lab" ? algorithmContainer : null} />{page === "lab" && <ChunkLoadComplete />}</Suspense></div>}
       <div hidden={page === "about" || page === "lab"} className="play-page">
       {replay}
-      {!replay && page === "play-3d" && <Play3D key={route.visit} sharedSettings={route.share} retained={route.retained} onRetain={retainPlay3D} />}
+      {/* Only a new default visit opens after the startup trials; settings links and retained sessions (even at trial 0) do not. */}
+      {!replay && page === "play-3d" && <Play3D key={route.visit} sharedSettings={route.share} retained={route.retained}
+        startWithStartup={!route.share && !route.retained} onRetain={retainPlay3D} />}
       {route.visited2D && <Play2D active={active2D} hidden={!active2D} sharedSettings={active2D ? route.share : null}
         visit={route.visit} navigation={route.navigation} />}
       </div>
