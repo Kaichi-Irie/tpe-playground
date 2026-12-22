@@ -240,7 +240,9 @@ it("starts a shared Play 3D search at trial zero with the linked density mode an
   expect(html).toContain('value="univariate" selected=""');
   expect(html).toContain('aria-label="Play 3D Search seed">7</output>');
   expect(html).toContain('aria-valuetext="50 percent"');
-  expect(html).toContain('Copy settings');
+  expect(html).toContain('Share<span class="share-search-link-word"> link</span>');
+  expect(html).not.toContain("Copy replay");
+  expect(html).not.toContain("Copy settings");
 });
 
 it("shows the constraint selector with filling available only for an active preset", () => {

@@ -1,4 +1,3 @@
-import { ReplayRunsContext } from "./ShareSearchLink";
 import { PerformanceSummary } from "./PerformanceSparkline";
 import { randomTwoParamTrials } from "./randomBaseline";
 import { formatBest } from "./comparison";
@@ -88,10 +87,6 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
   const showRandom = !unsupported && compare.includes("random") && activePlayback.trials.length > 0;
   const randomTrials = useMemo(() => showRandom ? randomTwoParamTrials(seed, objectivePreset, constraintPreset) : [],
     [showRandom, seed, objectivePreset, constraintPreset]);
-  const replayRuns = useMemo(() => !unsupported && step > 0 ? [
-    { id: sampler, trials: activePlayback.trials }, ...comparedTrials,
-    ...(showRandom ? [{ id: "random" as const, trials: randomTrials.slice(0, step) }] : []),
-  ] : [], [unsupported, step, sampler, activePlayback.trials, comparedTrials, showRandom, randomTrials]);
   const isCmaEs = sampler === "cmaes", isGp = sampler === "gp";
   const [constraintHint, setConstraintHint] = useState(false);
   const [constraintHintSeen, setConstraintHintSeen] = useState(() => {
@@ -293,32 +288,30 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
     </div>
 
     <h2 id="play-3d-heading" className="sr-only">Explore two dimensions</h2>
-    <ReplayRunsContext.Provider value={replayRuns}>
-      {isCmaEs ? <CmaEsSettingsPanel {...overlays.tune} experiment={{ page: "play-3d", sampler, preset: objectivePreset, constraint: constraintPreset, cmaEsSettings, compare }}
-        draftSettings={cmaEsDraft} onChange={editCmaEsSettings} seed={seed} onNewSeed={newSeed} status={cmaEsStatus}>{experimentSettings}</CmaEsSettingsPanel>
-      : isGp ? <GpSettingsPanel {...overlays.tune} experiment={{ page: "play-3d", sampler, preset: objectivePreset, constraint: constraintPreset, gpSettings, compare }}
-        seedLabel="Play 3D Search seed" seekHelpId="trial-seek-help-play-3d"
-        resolvedLengthScale={gpModel?.resolvedLengthScale ?? gpSettings.lengthScale} onChange={editGpSettings}
-        seed={seed} onNewSeed={newSeed} trialLimit={twoParamSettings.count}
-        status={unsupported ? "GP · constraints unsupported" : complete ? "Search complete"
-          : step < gpSettings.startupTrials ? `Random start · ${step + 1} / ${gpSettings.startupTrials}` : `GP · trial ${step + 1}`}>{experimentSettings}</GpSettingsPanel>
-      : <ModelSettingsPanel {...overlays.tune} guideTuneTarget={guide.active === "gamma" || guide.active === "bandwidth"} guideTuneDescribedBy={guide.textId} experiment={{ page: "play-3d", preset: objectivePreset, mode, constraint: constraintPreset, settings, compare }} className="settings-play-3d" idSuffix="-play-3d" labelPrefix="Play 3D " defaultSettings={constrained ? constrainedModelDefaults : twoParamDefaultModelSettings} trialLimit={twoParamSettings.count} domainWidth={domainWidth} widths={goodWidths} disableEi={constrained} guide={guide.settingsGuide} onChange={editSettings} seed={seed} onNewSeed={newSeed}
-        status={<div className="proposal">
-          <span>{!proposal ? "Search complete" : noFeasibleGood ? `Uniform random · trial ${step + 1}` : proposal.method === "random" ? `Random start · ${step + 1} / ${settings.startupTrials}` : `TPE · trial ${step + 1}`}</span>
-          <Help label="Play 3D trial playback">
-            {!proposal ? `Search complete. All ${twoParamSettings.count} trials evaluated.` : noFeasibleGood ? "There is no Good group yet. The next trial is a uniform random draw." : proposal.method === "random"
-              ? `Initial random exploration · ${step + 1} / ${settings.startupTrials}. ${settings.startupTrials === twoParamSettings.count ? "Every trial in this search is random." : `Uniform random draw until TPE starts at trial ${settings.startupTrials + 1}.`}`
-              : `TPE proposal · trial ${step + 1}. Drew ${sceneInput.settings.candidates} candidate${sceneInput.settings.candidates === 1 ? "" : "s"}${sceneInput.mode === "univariate" ? " per coordinate from ℓ and picked the highest ℓ/g for each." : " from ℓ(x) and picked the highest ℓ(x)/g(x)."}`}{" "}
-            <span id="trial-seek-help-play-3d">Seeking back discards later trials.</span>
-          </Help>
-          {constrained && <span> · {feasibleCount}</span>}
-        </div>}>
-        {experimentSettings}
-        <div className="scene-toolbar-group">
-          <div className="parameter density-picker"><div className="parameter-label"><label className="sr-only" htmlFor="density-mode">Density model</label><Help label="Play 3D density model"><strong>{mode === "multivariate" ? "Multivariate" : "Univariate"}</strong><br />Multivariate: kernels span both coordinates, keeping each (x₁, x₂) pair together. Univariate: each coordinate has its own KDE and candidate draw.</Help></div><select id="density-mode" value={mode} onChange={(event) => search.changeMode(event.target.value as DensityMode)}><option value="multivariate">Multivariate</option><option value="univariate">Univariate</option></select></div>
-          </div>
-      </ModelSettingsPanel>}
-    </ReplayRunsContext.Provider>
+    {isCmaEs ? <CmaEsSettingsPanel {...overlays.tune} experiment={{ page: "play-3d", sampler, preset: objectivePreset, constraint: constraintPreset, cmaEsSettings, compare }}
+      draftSettings={cmaEsDraft} onChange={editCmaEsSettings} seed={seed} onNewSeed={newSeed} status={cmaEsStatus}>{experimentSettings}</CmaEsSettingsPanel>
+    : isGp ? <GpSettingsPanel {...overlays.tune} experiment={{ page: "play-3d", sampler, preset: objectivePreset, constraint: constraintPreset, gpSettings, compare }}
+      seedLabel="Play 3D Search seed" seekHelpId="trial-seek-help-play-3d"
+      resolvedLengthScale={gpModel?.resolvedLengthScale ?? gpSettings.lengthScale} onChange={editGpSettings}
+      seed={seed} onNewSeed={newSeed} trialLimit={twoParamSettings.count}
+      status={unsupported ? "GP · constraints unsupported" : complete ? "Search complete"
+        : step < gpSettings.startupTrials ? `Random start · ${step + 1} / ${gpSettings.startupTrials}` : `GP · trial ${step + 1}`}>{experimentSettings}</GpSettingsPanel>
+    : <ModelSettingsPanel {...overlays.tune} guideTuneTarget={guide.active === "gamma" || guide.active === "bandwidth"} guideTuneDescribedBy={guide.textId} experiment={{ page: "play-3d", preset: objectivePreset, mode, constraint: constraintPreset, settings, compare }} className="settings-play-3d" idSuffix="-play-3d" labelPrefix="Play 3D " defaultSettings={constrained ? constrainedModelDefaults : twoParamDefaultModelSettings} trialLimit={twoParamSettings.count} domainWidth={domainWidth} widths={goodWidths} disableEi={constrained} guide={guide.settingsGuide} onChange={editSettings} seed={seed} onNewSeed={newSeed}
+      status={<div className="proposal">
+        <span>{!proposal ? "Search complete" : noFeasibleGood ? `Uniform random · trial ${step + 1}` : proposal.method === "random" ? `Random start · ${step + 1} / ${settings.startupTrials}` : `TPE · trial ${step + 1}`}</span>
+        <Help label="Play 3D trial playback">
+          {!proposal ? `Search complete. All ${twoParamSettings.count} trials evaluated.` : noFeasibleGood ? "There is no Good group yet. The next trial is a uniform random draw." : proposal.method === "random"
+            ? `Initial random exploration · ${step + 1} / ${settings.startupTrials}. ${settings.startupTrials === twoParamSettings.count ? "Every trial in this search is random." : `Uniform random draw until TPE starts at trial ${settings.startupTrials + 1}.`}`
+            : `TPE proposal · trial ${step + 1}. Drew ${sceneInput.settings.candidates} candidate${sceneInput.settings.candidates === 1 ? "" : "s"}${sceneInput.mode === "univariate" ? " per coordinate from ℓ and picked the highest ℓ/g for each." : " from ℓ(x) and picked the highest ℓ(x)/g(x)."}`}{" "}
+          <span id="trial-seek-help-play-3d">Seeking back discards later trials.</span>
+        </Help>
+        {constrained && <span> · {feasibleCount}</span>}
+      </div>}>
+      {experimentSettings}
+      <div className="scene-toolbar-group">
+        <div className="parameter density-picker"><div className="parameter-label"><label className="sr-only" htmlFor="density-mode">Density model</label><Help label="Play 3D density model"><strong>{mode === "multivariate" ? "Multivariate" : "Univariate"}</strong><br />Multivariate: kernels span both coordinates, keeping each (x₁, x₂) pair together. Univariate: each coordinate has its own KDE and candidate draw.</Help></div><select id="density-mode" value={mode} onChange={(event) => search.changeMode(event.target.value as DensityMode)}><option value="multivariate">Multivariate</option><option value="univariate">Univariate</option></select></div>
+        </div>
+    </ModelSettingsPanel>}
     <details className="performance-monitor" {...overlays.performance}>
       <PerformanceSummary bestValue={bestValue} sampler={sampler} compare={compare} trials={activePlayback.trials} comparedTrials={comparedTrials} randomTrials={randomTrials} />
       {overlays.performanceOpen && <Play3DPerformance baseline={randomTrials} compare={compare} onCompareChange={changeCompare}
