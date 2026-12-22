@@ -96,7 +96,6 @@ export function SamplerSettingsShell({
           <button type="button" disabled={isOptunaPreset} onClick={onOptunaPreset}>Optuna preset</button>
           <Help label="Optuna preset">{optunaPresetHelp}</Help>
         </span>
-        <ShareSearchLink experiment={experiment} seed={seed} />
       </>}>
         <div className="settings-form">
           <fieldset className="settings-fields"><legend>Experiment</legend>
@@ -106,6 +105,10 @@ export function SamplerSettingsShell({
               <button type="button" className="resample" title="Restart the search with a random seed from 0 to 99" onClick={onNewSeed}>↻ New seed</button>
             </div>
           </fieldset>
+          <ShareSearchLink experiment={experiment} seed={seed} />
+          <p className="settings-impact">{sampler === "cmaes"
+            ? "Changing CMA-ES settings reruns the search up to the current trial."
+            : "Tuning this sampler affects future trials."} Changing the problem or seed starts over. Rewinding discards later trials.</p>
           {modelFields}
         </div>
       </ResponsiveSettings>

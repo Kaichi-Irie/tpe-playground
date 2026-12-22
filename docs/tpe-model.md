@@ -19,9 +19,14 @@ position in playback links it to the same position in the proposal array. A
 proposal's input IDs refer only to earlier observations. Moving backward truncates
 both arrays; a setting change retains past observations and traces and affects
 future proposals. This is a linear branch, not a persistent branch tree. Reloading
-the page starts a fresh run. In either Play view, Settings → Share link copies a
+the page starts a fresh run. In either Play view, Settings → Copy settings copies a
 URL with the seed, objective, model settings, and any applicable density mode
-and constraint. The link opens at trial zero. Playback history stays in memory.
+and constraint. The link opens at trial zero. Settings → Copy replay stores evaluated
+coordinates for the primary sampler and selected comparisons in the URL
+fragment. Version 1 uses the built-in problem definitions to evaluate the
+coordinates again. The read-only viewer has no proposal traces, model state
+or edit history. A fresh run uses the shared primary settings and default
+settings for comparison samplers.
 
 History keys include coordinates and objective/constraint values, not just IDs.
 They are deterministic cache/provenance identifiers, not cryptographic digests.
