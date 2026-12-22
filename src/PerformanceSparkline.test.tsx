@@ -30,6 +30,9 @@ it("names the focus and comparison runs and hides an empty sparkline", () => {
   const props = { bestValue: "—", sampler: "gp", comparedTrials: [], compare: ["tpe", "random"] } as const;
   const html = renderToStaticMarkup(<PerformanceSummary {...props} trials={[]} />);
   expect(html).toContain("Viewing GP · Comparing with TPE, Random");
+  expect(html).toContain("Performance");
+  expect(html).not.toContain("· vs");
+  expect(html).toContain("performance-chevron");
   expect(html).not.toContain("<svg");
   const run = renderToStaticMarkup(<PerformanceSummary {...props} trials={[{ id: 1, x: 0, y: 1 }]} />);
   expect(run).toContain("--sampler-gp");

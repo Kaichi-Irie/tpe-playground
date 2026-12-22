@@ -20,7 +20,7 @@ export function PerformanceSummary({ bestValue, compare, ...runs }: Props & {
   return <summary title={title}>
     <span className="performance-caption">Best f(x) <strong title={bestValue}>{bestValue}</strong></span>
     {runs.trials.length > 0 && <PerformanceSparkline {...runs} />}
-    <span>Performance{compare.some((id) => id !== "random") && ` · vs ${compare.length}`} <span aria-hidden="true">⌄</span></span>
+    <span>Performance <span className="performance-chevron" aria-hidden="true">⌄</span><span className="sr-only"> — {title}</span></span>
   </summary>;
 }
 

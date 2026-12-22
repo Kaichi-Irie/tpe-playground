@@ -118,6 +118,14 @@ function clickButton(node: React.ReactNode, label: string) {
 describe("Compare picker", () => {
   it("renders inline pressed chips, dashed Random and disabled incompatible choices", () => {
     const html = renderToStaticMarkup(<ComparePicker page="play-3d" focus="tpe" constrained selected={["random"]} onChange={() => {}} />);
+    expect(html).toContain('aria-label="Samplers shown"');
+    expect(html).toContain('>Show</span>');
+    expect(html).toMatch(/aria-pressed="true" aria-disabled="true" data-current="true"[^>]*title="Shown in main view"/);
+    expect(html.match(/<button[^>]*data-current="true"[^>]*>/)?.[0]).not.toMatch(/\sdisabled(?:=|\s|>)/);
+    expect(html).toContain("CMA-ES");
+    expect(html).toContain("GP");
+    expect(html).toContain("Random");
+    expect(html).toContain('>TPE</button>');
     expect(html).toContain('aria-pressed="true"');
     expect(html).toContain('aria-pressed="false"');
     expect(html.match(/disabled=""/g)).toHaveLength(2);
@@ -131,7 +139,7 @@ describe("Compare picker", () => {
     const onChange = vi.fn();
     const tree = ComparePicker({ page: "play-2d", focus: "tpe", selected: ["random"], onChange });
     const buttons = findElements(tree, ({ type }) => type === "button");
-    expect(buttons).toHaveLength(2);
+    expect(buttons).toHaveLength(3);
     buttons.forEach((button) => button.props.onClick?.());
     expect(onChange.mock.calls).toEqual([[["random", "gp"]], [[]]]);
   });
@@ -167,6 +175,7 @@ describe("Compare performance curves", () => {
     expect(html.match(/class="extra-progress-line"/g)).toHaveLength(1);
     expect(html.match(/class="random-progress-line"/g)).toHaveLength(1);
     expect(html).toContain("comparison-scoreboard");
+    expect(html).toMatch(/<tr[^>]*data-current="true"[^>]*>.*?class="comparison-viewing-tag">Viewing<\/span>/);
     expect(html).toContain("comparison-num");
     const withoutRandom = renderToStaticMarkup(<ProgressPlot title="Best" definition="Best" tpe={[4, 2]} currentLabel="TPE" />);
     expect(withoutRandom).not.toContain('class="random-progress-line"');
@@ -225,7 +234,9 @@ describe("Compare in Play", () => {
     await vi.runAllTimersAsync();
     expect(comparison().compare).toEqual(["gp", "random"]);
     expect(comparison().comparedTrials?.[0].trials).toHaveLength(3);
-    expect(markup()).toContain("Performance · vs 2");
+    expect(markup()).toContain("Viewing TPE · Comparing with GP, Random");
+    expect(markup()).toContain("Performance");
+    expect(markup()).not.toContain("Performance · vs");
     comparison().onCompareChange?.(["gp"]);
     expect(comparison().compare).toEqual(["gp"]);
     comparison().onCompareChange?.(["gp", "random"]);

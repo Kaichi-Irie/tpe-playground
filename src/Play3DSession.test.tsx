@@ -104,7 +104,8 @@ it("restores the committed run, view mode, and layers when returning to Play 3D"
   expect(html).toContain('class="layer good" aria-pressed="false"');
   expect(html).toContain('class="layer candidates" aria-pressed="false"');
   expect(html).toContain('class="layer acquisition" aria-pressed="true"');
-  expect(html).toContain("Performance · vs 2");
+  expect(html).toContain("Viewing TPE · Comparing with Random, CMA-ES");
+  expect(html).not.toContain("Performance · vs");
   expect(html).toContain('aria-label="Play 3D Playback speed: 4x"');
 });
 
@@ -115,6 +116,7 @@ it.each(["seed=7", ""])("starts an explicit share link fresh at trial zero even 
   expect(html).toContain('class="layer candidates" aria-pressed="true"');
   expect(html).toContain('value="multimodal" selected=""');
   expect(html).not.toContain("Performance · vs");
+  expect(html).toContain("Viewing TPE · Comparing with Random");
 });
 
 it.each(["3d", "top"] as const)("restores the committed camera, Top pan and height scale in %s view", (viewMode) => {

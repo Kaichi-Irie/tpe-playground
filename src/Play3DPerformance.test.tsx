@@ -222,7 +222,7 @@ it("shows infinity and feasible counts for constrained runs without feasible tri
   expect(html).toContain('class="comparison-num">∞</td>');
   expect(html).toContain('class="comparison-num">0 / 1</td>');
   expect(html).not.toContain("random-progress-line");
-  expect(html).toContain('aria-label="Compare samplers"');
+  expect(html).toContain('aria-label="Samplers shown"');
   expect(html).toContain('class="compare-chip"');
 });
 
