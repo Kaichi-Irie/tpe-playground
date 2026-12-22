@@ -12,6 +12,14 @@ export function currentRunLabel(proposals: readonly { trace: ProposalTrace }[], 
   return filling ? "Filling on" : "Filling off";
 }
 
+export function gpRunLabel(proposals: readonly { method: string }[], randomOnly: boolean): string {
+  return randomOnly && !proposals.some(({ method }) => method === "gp") ? "Random only" : "GP";
+}
+
+export function formatBest(value: number): string {
+  return value !== 0 && Math.abs(value) < 0.001 ? value.toExponential(1) : value.toFixed(3);
+}
+
 // Only evaluated observations contribute; there is no value before trial 1.
 export function bestSoFar(trials: readonly Trial[]): number[] {
   let best = Infinity;

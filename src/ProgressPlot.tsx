@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { comparisonAxis, comparisonFloor, comparisonTrialAxis } from "./comparison";
+import { formatBest, comparisonAxis, comparisonFloor, comparisonTrialAxis } from "./comparison";
 import { getCompareSampler, getSampler, type SamplerId } from "./samplers";
 import { useChartTypeScale } from "./usePlotSize";
 
@@ -28,7 +28,7 @@ export type ProgressSeries = {
   onSelect?: () => void;
 };
 
-const formatObjective = (value: number | null) => value === null || !Number.isFinite(value) ? "—" : Math.abs(value) >= 1000 ? value.toFixed(1) : value.toFixed(3);
+const formatObjective = (value: number | null) => value === null || !Number.isFinite(value) ? "—" : Math.abs(value) >= 1000 ? value.toFixed(1) : formatBest(value);
 const formatMetric = (value: number | null | undefined) => value === undefined || (value !== null && !Number.isFinite(value)) ? "—" : value === null ? "∞" : value === 0 ? "0" : value < 0.001 ? value.toExponential(1) : value >= 1000 ? value.toFixed(1) : value.toFixed(3);
 
 export function ProgressPlot({ title, definition, tpe, random, third, currentLabel, currentSampler = "tpe", extraSeries = [], tpeBest, tpeFeasible, randomBest, randomFeasible, onSeek, active = true, curve = "step", metricLabel }: {
@@ -173,7 +173,7 @@ export function ProgressPlot({ title, definition, tpe, random, third, currentLab
           const feasibleText = feasibleCounts ? displayTrial === 0 ? "0 / 0" : displayTrial <= feasibleCounts.length ? `${feasibleCounts[displayTrial - 1]} / ${displayTrial}` : "—" : undefined;
           const best = bestMetric !== undefined && typeof metricVal === "number" && Number.isFinite(metricVal) && Math.abs(metricVal - bestMetric) <= 1e-12;
           return <tr key={name} data-current={name === "tpe" ? "true" : undefined} data-best={best ? "true" : undefined}>
-            <th scope="row">{onSelect ? <button type="button" className="comparison-focus-button" aria-describedby={`${id}-switch-hint`} title={`Switch main view to ${label}`} ref={(el) => { if (el) rowButtons.current.set(name, el); else rowButtons.current.delete(name); }} onClick={() => { pendingFocusIndex.current = rowIndex; onSelect(); }}><span className="comparison-extra" style={style} data-dashed={line === "dashed" ? true : undefined}><i aria-hidden="true" />{label}</span><span className="comparison-focus-arrow" aria-hidden="true">⇄</span></button> : <span className={style ? "comparison-extra" : `comparison-${name}`} style={style} data-dashed={style && line === "dashed" ? true : undefined} data-current={name === "tpe" ? "true" : undefined}><i aria-hidden="true" />{label}</span>}</th>
+            <th scope="row">{onSelect ? <button type="button" className="comparison-focus-button" aria-describedby={`${id}-switch-hint`} title={`Switch main view to ${label}`} ref={(el) => { if (el) rowButtons.current.set(name, el); else rowButtons.current.delete(name); }} onClick={() => { pendingFocusIndex.current = rowIndex; onSelect(); }}><span className="comparison-extra" style={style} data-dashed={line === "dashed" ? true : undefined}><i aria-hidden="true" />{label}</span><span className="comparison-focus-arrow" aria-hidden="true">⇄</span></button> : <span className={style ? "comparison-extra" : `comparison-${name}`} style={style} data-dashed={style && line === "dashed" ? true : undefined} data-current={name === "tpe" ? "true" : undefined}><i aria-hidden="true" />{label}{name === "tpe" && <span className="comparison-viewing-tag">Viewing</span>}</span>}</th>
             {showBest && <td className="comparison-num">{formatObjective(bestVal)}</td>}
             <td className="comparison-num">{formatMetric(metricVal)}</td>
             {showFeasible && <td className="comparison-num">{feasibleText ?? "—"}</td>}

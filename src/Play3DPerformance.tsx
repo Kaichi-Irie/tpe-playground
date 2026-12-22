@@ -4,7 +4,7 @@ import { memo, useMemo, useState, useEffect } from "react";
 import type { GpSettings } from "./gpSettings";
 import type { TwoParamGpProposal } from "./twoParamGp";
 import type { TwoParamConstraintPreset } from "./twoParamConstraints";
-import { currentRunLabel } from "./comparison";
+import { gpRunLabel, currentRunLabel } from "./comparison";
 import { ComparisonPanel, type ComparedTrials } from "./ProgressComparison";
 import { PanelClose } from "./PanelClose";
 import { getSampler, type SamplerId, type CompareSamplerId } from "./samplers";
@@ -61,11 +61,12 @@ export function useFillingComparison(run: FillingRun | null, step: number) {
   return { trials, failed };
 }
 
-export const Play3DPerformance = memo(function Play3DPerformance({ trials, proposals, seed, objectivePreset, constraintPreset = "none", mode = "multivariate", settings = twoParamDefaultModelSettings, sampler = "tpe", gpSettings, comparedTrials, compare, onCompareChange, onFocusSampler, onSeek }: {
+export const Play3DPerformance = memo(function Play3DPerformance({ baseline, trials, proposals, seed, objectivePreset, constraintPreset = "none", mode = "multivariate", settings = twoParamDefaultModelSettings, sampler = "tpe", gpSettings, comparedTrials, compare, onCompareChange, onFocusSampler, onSeek }: {
   onFocusSampler?: (id: SamplerId) => void;
   onSeek?: (trial: number) => void;
   compare?: readonly CompareSamplerId[];
   onCompareChange?: (next: CompareSamplerId[]) => void;
+  baseline?: readonly TwoParamTrial[];
   trials: readonly TwoParamTrial[];
   proposals: readonly (TwoParamPlayback["proposals"][number] | TwoParamCmaEsProposal | TwoParamGpProposal)[];
   seed: number;
@@ -83,8 +84,8 @@ export const Play3DPerformance = memo(function Play3DPerformance({ trials, propo
   const minimum = useMemo(() => unsupported ? 0 : findTwoParamObjectiveMinimum(objectivePreset, constraintPreset), [unsupported, objectivePreset, constraintPreset]);
   const showRandom = compare?.includes("random") ?? true;
   const randomTrials = useMemo(() => unsupported || !showRandom ? []
-    : asMetricTrials(randomTwoParamTrials(seed, objectivePreset, constraintPreset)),
-  [unsupported, showRandom, seed, objectivePreset, constraintPreset]);
+    : asMetricTrials(baseline ?? randomTwoParamTrials(seed, objectivePreset, constraintPreset)),
+  [unsupported, showRandom, baseline, seed, objectivePreset, constraintPreset]);
   const { bandwidth, bandwidthRule = "constant", gamma, weights, priorWeight, startupTrials, candidates, infeasibleFilling: filling = true } = settings;
   const alternate = useMemo(() => constraintPreset === "none" || unsupported ? null : {
     seed, mode, settings: {
@@ -102,7 +103,7 @@ export const Play3DPerformance = memo(function Play3DPerformance({ trials, propo
     flippedTrials: asMetricTrials(flippedTrials),
   } : undefined;
   const currentLabel = sampler === "cmaes" ? samplerDef.label
-    : sampler === "gp" ? (gpSettings && gpSettings.startupTrials >= twoParamSettings.count ? "Random only" : "GP")
+    : sampler === "gp" ? gpRunLabel(proposals, !!gpSettings && gpSettings.startupTrials >= twoParamSettings.count)
     : currentRunLabel(proposals.filter((proposal): proposal is TwoParamPlayback["proposals"][number] => "gamma" in proposal.trace.config), startupTrials >= twoParamSettings.count, constrained ? filling : undefined);
   return <ComparisonPanel showRandom={showRandom} compareControls={compare && onCompareChange ? { page: "play-3d", selected: compare, onChange: onCompareChange, constrained: constraintPreset !== "none" } : undefined} trials={currentTrials} currentLabel={currentLabel} currentSampler={sampler} randomTrials={randomTrials} minimum={minimum} relative={false}
     comparedTrials={comparedTrials?.map(({ id, trials: samples }) => ({ id, trials: asMetricTrials(samples) }))}

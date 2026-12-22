@@ -106,6 +106,9 @@ export function SamplerSettingsShell({
               <button type="button" className="resample" title="Restart the search with a random seed from 0 to 99" onClick={onNewSeed}>↻ New seed</button>
             </div>
           </fieldset>
+          <p className="settings-impact">{sampler === "cmaes"
+            ? "Changing CMA-ES settings reruns the search up to the current trial."
+            : "Tuning this sampler affects future trials."} Changing the problem or seed starts over. Rewinding discards later trials.</p>
           {modelFields}
         </div>
       </ResponsiveSettings>

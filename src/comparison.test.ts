@@ -1,5 +1,7 @@
+import { gpDefaults } from "./gpSettings";
+import { emptyOneParamGpPlayback, moveOneParamGpPlayback } from "./oneParamGp";
 import { expect, it } from "vitest";
-import { comparisonRun, bestSoFar, comparisonTrialAxis, comparisonAxis, comparisonFloor, averageRegret } from "./comparison";
+import { gpRunLabel, formatBest, comparisonRun, bestSoFar, comparisonTrialAxis, comparisonAxis, comparisonFloor, averageRegret } from "./comparison";
 import { emptyPlayback, keepObservations, movePlayback } from "./playback";
 import { objectivePresets, type ObjectivePreset } from "./objectives";
 import { defaults, runSearch } from "./oneParamTpe";
@@ -111,4 +113,21 @@ it("derives each run's metric, best values, and feasible counts", () => {
   expect(comparisonRun([], 0, "regret")).toEqual({ values: [], bestValues: [] });
   expect(() => comparisonRun([], 0, "relative")).toThrow("positive minimum");
   expect(() => comparisonRun([{ id: 1, x: 0, y: NaN }], 0, "absolute")).toThrow("finite");
+});
+
+it("labels committed GP history after settings changes and rewind", () => {
+  const initial = moveOneParamGpPlayback(emptyOneParamGpPlayback(), 20, 42, gpDefaults, "quadratic");
+  const settings = { ...gpDefaults, startupTrials: 200 };
+  const retained = moveOneParamGpPlayback(initial, 21, 42, settings, "quadratic");
+  expect(gpRunLabel(retained.proposals, true)).toBe("GP");
+  const rewound = moveOneParamGpPlayback(retained, 5, 42, settings, "quadratic");
+  expect(gpRunLabel(rewound.proposals, true)).toBe("Random only");
+  expect(gpRunLabel(rewound.proposals, false)).toBe("GP");
+});
+
+it("formats small nonzero best values without rounding to zero", () => {
+  expect(formatBest(0.00001)).toBe("1.0e-5");
+  expect(formatBest(-0.00001)).toBe("-1.0e-5");
+  expect(formatBest(0.001)).toBe("0.001");
+  expect(formatBest(0)).toBe("0.000");
 });
