@@ -940,12 +940,9 @@ main > header.app-header { height: 56px; padding: 4px 0; gap: 16px; flex-wrap: n
 .app-brand { flex-shrink: 0; margin: 0; font-size: var(--type-lg); line-height: 1; }
 .app-brand a { display: flex; align-items: center; gap: 9px; min-height: 44px; text-decoration: none; color: var(--text); white-space: nowrap; }
 .app-tabs { display: flex; align-items: center; gap: 4px; }
-.app-tabs a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 10px; color: var(--muted); text-decoration: none; font-size: var(--type-md); border-bottom: 2px solid transparent; }
+.app-tabs a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 10px; color: var(--muted); text-decoration: none; font-size: var(--type-md); white-space: nowrap; border-bottom: 2px solid transparent; }
 .app-tabs a[aria-current="page"] { color: var(--accent); border-color: currentColor; }
 .app-tabs a:hover, .page-picker-menu a:hover { color: var(--accent); background: var(--surface-muted); }
-.app-tabs a:has(.page-inputs) { flex-direction: column; line-height: 1.25; white-space: nowrap; }
-.page-inputs { font-size: var(--type-xs); }
-.page-picker-menu .page-inputs { margin-left: auto; padding: 0 6px; }
 .app-tabs .page-check { display: none; }
 .app-actions { display: flex; align-items: center; flex-shrink: 0; gap: 4px; margin-left: auto; }
 .lab-header-actions:empty { display: none; }
