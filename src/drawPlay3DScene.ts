@@ -10,7 +10,7 @@ const surfaceStyles: Record<Play3DSurfaceLayer, { color: string; fill: number; s
   "gp-uncertainty": { color: "--gp-soft", fill: 0.34, stroke: 0.25 },
   "gp-acquisition": { color: "--gp-acq", fill: 0.32, stroke: 0.38 },
 };
-const trialColors = { good: "--good", bad: "--bad", unclassified: "--muted", "cmaes-current": "--cmaes-gen", "cmaes-past": "--muted", gp: "--sampler-gp" } as const;
+const trialColors = { good: "--good", bad: "--bad", unclassified: "--muted", "cmaes-current": "--cmaes-gen", "cmaes-past": "--muted", gp: "--sampler-gp", random: "--sampler-random" } as const;
 // Limit a single RGBA backing store to 16 MiB, including on large high-DPI screens.
 export function canvasPixelRatio(width: number, height: number, dpr: number) {
   return Math.min(dpr || 1, 2, 4096 / Math.max(width, height), Math.sqrt(4194304 / (width * height)));

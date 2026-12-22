@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import Play3D, { type Play3DSession } from "./Play3D";
 import { usePlay3DSearch, type Play3DSearchSnapshot } from "./usePlay3DSearch";
+import { emptyTwoParamRandomPlayback, moveTwoParamRandomPlayback } from "./randomBaseline";
 import { emptyTwoParamPlayback, moveTwoParamPlayback, proposeTwoParamTrial, twoParamSettings, type TwoParamPlayback } from "./twoParamTpe";
 
 function captureSearch(sharedSettings: URLSearchParams | null, retained: Play3DSearchSnapshot | null = null, startWithStartup = false) {
@@ -49,8 +50,16 @@ it("opens a default visit paused after the startup trials, matching sequential m
   expect(advanced.trials[10]).toMatchObject({ id: 11, x1: proposal.x1, x2: proposal.x2 });
   expect(advanced).toEqual(moveTwoParamPlayback(manual, 11, 42, "multivariate", searchSettings));
 
+  // The compared Random run opens on the same trial so the sparkline and Performance panel stay synchronized.
+  let manualRandom = emptyTwoParamRandomPlayback();
+  for (let next = 1; next <= 10; next++) manualRandom = moveTwoParamRandomPlayback(manualRandom, next, 42, "multimodal");
+  expect(initial.snapshot.randomPlayback.trials).toHaveLength(10);
+  expect(initial.snapshot.randomPlayback).toEqual(manualRandom);
+  expect(initial.comparedTrials).toEqual([{ id: "random", trials: manualRandom.trials }]);
+  expect(captureSearch(null).snapshot.randomPlayback.trials).toHaveLength(0);
+
   const manualAt10: Play3DSession = {
-    search: { ...captureSearch(null).snapshot, playback: manual },
+    search: { ...captureSearch(null).snapshot, playback: manual, randomPlayback: manualRandom },
     viewMode: "3d",
     visible: { objective: true, good: true, bad: true, observations: true, candidates: true, acquisition: false },
     gpVisible: { objective: true, mean: true, uncertainty: true, observations: true, acquisition: false },
@@ -140,4 +149,30 @@ it.each(["3d", "top"] as const)("restores the committed camera, Top pan and heig
   }
   const shared = renderToStaticMarkup(<Play3D sharedSettings={new URLSearchParams("")} retained={{ ...base, camera }} />);
   expect(shared).toContain('<option value="log" selected="">');
+});
+
+it("retains a Random run and its layer state when returning to Play 3D", () => {
+  const base = retainedSession();
+  const randomPlayback = moveTwoParamRandomPlayback(emptyTwoParamRandomPlayback(), 7, 7, "quadratic");
+  const retained: Play3DSession = {
+    ...base,
+    search: { ...base.search, sampler: "random", compare: ["tpe"], randomPlayback },
+    viewMode: "3d",
+    randomVisible: { objective: true, observations: false },
+  };
+  const restored = captureSearch(null, retained.search, true);
+  expect(restored.snapshot).toEqual(retained.search);
+  expect(restored.step).toBe(7);
+  expect(restored.activePlayback).toBe(randomPlayback);
+  expect(restored.comparedTrials).toEqual([{ id: "tpe", trials: base.search.playback.trials.slice(0, 7) }]);
+
+  const html = renderToStaticMarkup(<Play3D retained={retained} />);
+  expect(html).toContain(`aria-label="Trial 7 / ${twoParamSettings.count}"`);
+  expect(html).toContain('aria-pressed="true">Random</button>');
+  expect(html).toContain("Random · trial 8");
+  const legend = html.match(/<div class="legend random-legend"[^>]*>(.*?)<\/div>/)?.[1] ?? "";
+  expect(legend).toContain('class="layer objective" aria-pressed="true"');
+  expect(legend).toContain('class="layer observations" aria-pressed="false"');
+  expect(html).not.toContain('class="observation-target-play-3d');
+  expect(html).toContain("Viewing Random · Comparing with TPE");
 });

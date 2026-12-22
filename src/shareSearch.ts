@@ -1,4 +1,4 @@
-import { compareOptionsForPage, defaultCompareForSampler, type CompareSamplerId, type SamplerId, type SamplerPage } from "./samplers";
+import { compareOptionsForPage, defaultCompareForSampler, type SamplerId, type SamplerPage } from "./samplers";
 import { applyOptunaGpPreset, gpAcquisitionOptions, gpBetaRange, gpDefaults, gpKernelOptions, gpLengthScaleRange, gpLengthScaleRules, gpNoiseOptions, gpStartupTrialCounts, gpXiRange, matchesOptunaGpPreset, type GpSettings } from "./gpSettings";
 import { trialLimit as oneParamTrialLimit } from "./oneParamProblem";
 import { twoParamTrialLimit } from "./twoParamProblem";
@@ -13,7 +13,7 @@ import {
 
 export const playPageHrefs = { "play-2d": "#play-2d", "play-3d": "#play-3d" } as const;
 export type Page = keyof typeof playPageHrefs | "lab" | "about";
-export type ShareExperiment = { compare?: readonly CompareSamplerId[] } & (
+export type ShareExperiment = { compare?: readonly SamplerId[] } & (
   | { page: "play-2d"; preset: string; sampler?: "tpe"; settings: ModelSettings }
   | { page: "play-2d"; preset: string; sampler: "random" }
   | { page: "play-3d"; preset: string; constraint: TwoParamConstraintPreset; sampler: "random" }
@@ -197,7 +197,7 @@ function readGpSettings(params: URLSearchParams, trialLimit: number): GpSettings
   return params.get("gp") === "optuna" ? applyOptunaGpPreset(settings) : settings;
 }
 
-function readCompare(params: URLSearchParams | null, page: SamplerPage, focus: SamplerId, constrained = false): CompareSamplerId[] {
+function readCompare(params: URLSearchParams | null, page: SamplerPage, focus: SamplerId, constrained = false): SamplerId[] {
   if (!params || !params.has("compare")) return defaultCompareForSampler(focus);
   const raw = params.get("compare")?.trim() ?? "";
   if (raw === "" || raw === "none") return [];
@@ -214,7 +214,7 @@ export function readPlay2DSharedSearch<Preset extends string>(
   presets: Record<Preset, unknown>,
   trialLimit: number,
   domainWidth: number,
-): SharedSearch<Preset> & { sampler: "tpe" | "gp" | "random"; gpSettings: GpSettings; compare: CompareSamplerId[] } {
+): SharedSearch<Preset> & { sampler: "tpe" | "gp" | "random"; gpSettings: GpSettings; compare: SamplerId[] } {
   if (params?.get("sampler") === "random") {
     const experiment = new URLSearchParams({ seed: params.get("seed") ?? "", preset: params.get("preset") ?? "" });
     return { ...readSharedSearch(experiment, defaults, presets, trialLimit, domainWidth), sampler: "random", gpSettings: gpDefaults, compare: readCompare(params, "play-2d", "random") };
@@ -241,10 +241,10 @@ export function readPlay3DSharedSearch<Preset extends string>(
   settings: ModelSettings;
   mode: DensityMode;
   constraint: TwoParamConstraintPreset;
-  sampler: TwoParamSampler | "random";
+  sampler: TwoParamSampler;
   cmaEsSettings: TwoParamCmaEsSettings;
   gpSettings: GpSettings;
-  compare: CompareSamplerId[];
+  compare: SamplerId[];
 } {
   const samplerParam = params?.get("sampler");
   const sampler = samplerParam === "cmaes" || samplerParam === "gp" || samplerParam === "random" ? samplerParam : "tpe";

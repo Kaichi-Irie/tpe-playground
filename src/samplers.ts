@@ -65,12 +65,6 @@ export function supportsConstraints(id: SamplerId): boolean {
   return getSampler(id).supportsConstraints;
 }
 
-export type CompareSamplerId = SamplerId;
-
-export function getCompareSampler(id: CompareSamplerId): SamplerDefinition {
-  return getSampler(id);
-}
-
 export function defaultCompareForSampler(focus: SamplerId): SamplerId[] {
   return [focus === "random" ? "tpe" : "random"];
 }

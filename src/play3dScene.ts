@@ -11,7 +11,7 @@ export type Play3DSceneItem = { id: string; depth: number } & (
   | { kind: "floor-anchor"; x: number; y: number }
   | { kind: "candidate"; x: number; y: number; selected: boolean; inspect: () => void }
   | { kind: "axis-candidate"; points: readonly number[]; x: number; y: number; selected: boolean; inspect: () => void }
-  | { kind: "trial"; feasible?: boolean; x: number; y: number; group: "good" | "bad" | "unclassified" | "cmaes-current" | "cmaes-past" | "gp" }
+  | { kind: "trial"; feasible?: boolean; x: number; y: number; group: "good" | "bad" | "unclassified" | "cmaes-current" | "cmaes-past" | "gp" | "random" }
   | { kind: "ellipse-segment"; sigmaLevel: 1 | 2; points: readonly number[]; footprint?: boolean; dashOffset?: number }
   | { kind: "ellipse-fill"; points: readonly number[]; alpha: number }
   | { kind: "mean-path" | "mean-drop"; points: readonly number[] }
