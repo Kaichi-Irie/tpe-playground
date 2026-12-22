@@ -1,4 +1,3 @@
-import { createReplayUrl } from "./replay";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import App from "./App";
@@ -119,11 +118,13 @@ it("renders the About guide with four headings, algorithm rows, and reading link
   expect(article).toContain('<a href="#play-2d">Play 2D</a>');
   expect(article).toContain('<a href="#play-3d">Play 3D</a>');
   expect(article).toContain("<strong>joint</strong>");
-  expect(article).toContain("<strong>Settings → Copy settings</strong>");
+  expect(article).toContain("<strong>Settings → Share link</strong>");
   expect(article).toContain('aria-labelledby="algorithms-heading"');
   expect(Array.from(article.matchAll(/<th scope="row">([^<]+)/g), ([, method]) => method)).toEqual([
     "TPE", "GP (Gaussian process)", "CMA-ES", "Random search",
   ]);
+  expect(article).not.toContain("Copy replay");
+  expect(article).not.toContain("Copy settings");
   expect(article).toContain('<a href="https://github.com/Kaichi-Irie/tpe-playground">View the playground’s source code on GitHub</a>');
   const references = article.match(/id="references-heading">References<\/h2><ol>(.*?)<\/ol>/)?.[1] ?? "";
   expect(Array.from(references.matchAll(/<a href="([^"]+)"/g), ([, href]) => href)).toEqual([
@@ -153,7 +154,8 @@ it("starts a shared Play 2D search at trial zero with the linked settings", () =
   expect(html).toContain('value="quadratic" selected=""');
   expect(html).toContain('aria-label="Search seed">0</output>');
   expect(html).toContain('aria-valuetext="15 percent"');
-  expect(html).toContain('Copy settings');
+  expect(html).toContain('Share<span class="share-search-link-word"> link</span>');
+  expect(html).not.toContain("Copy replay");
   expect(html.replace(/<article\b[^>]*class="about-page"[\s\S]*?<\/article>/, "")).not.toContain("Infeasible filling");
 });
 
@@ -247,18 +249,17 @@ it.each(["sampler=cmaes", "sampler=gp&constraint=disk", "startupTrials=200"])("o
   expect(html).not.toContain("startup-shortcut");
 });
 
-it.each(["play-2d", "play-3d"] as const)("opens %s recordings without mounting a live sampler", (page) => {
-  const trial = page === "play-2d" ? { id: 1, x: 1, y: 1 }
-    : { id: 1, x1: 1, x2: 2, value: 0, constraints: [], violation: 0 };
-  const url = createReplayUrl(`https://example.org/tpe-playground/#${page}?preset=quadratic&compare=none`,
-    [{ id: "tpe", trials: [trial] }]);
-  const share = new URLSearchParams(url!.split("?")[1]);
-  const html = renderToStaticMarkup(<App initialRoute={{ page, share }} />);
-  expect(html).toContain("Trial 1 of 1");
-  expect(html).toContain(`href="#${page}?preset=quadratic&amp;compare=none"`);
-  expect(html).not.toContain("Trial progress");
-  share.set("replay", "1.incomplete");
-  const invalid = renderToStaticMarkup(<App initialRoute={{ page, share }} />);
-  expect(invalid).toContain("Unable to open replay");
-  expect(invalid).not.toContain("Trial progress");
+it.each(["play-2d", "play-3d"] as const)("opens old %s replay links as live searches", (page) => {
+  const baseline = renderToStaticMarkup(<App initialRoute={{ page, share: new URLSearchParams("preset=quadratic&seed=7&gamma=0.15") }} />);
+  for (const replay of ["replay=1.AAAA", "replay=1.incomplete", "replay=", "replay=1.a&replay=1.b"]) {
+    const share = new URLSearchParams(`preset=quadratic&seed=7&gamma=0.15&${replay}`);
+    const html = renderToStaticMarkup(<App initialRoute={{ page, share }} />);
+    expect(html).toBe(baseline);
+    expect(html).toContain("Trial 0 / 200");
+    expect(html).toContain('value="quadratic" selected=""');
+    expect(html).toContain('aria-valuetext="15 percent"');
+    expect(html).toContain(">7</output>");
+    expect(html).not.toContain("Unable to open replay");
+    expect(html).not.toContain("View recorded trials");
+  }
 });
