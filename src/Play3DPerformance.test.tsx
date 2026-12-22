@@ -225,3 +225,20 @@ it("shows infinity and feasible counts for constrained runs without feasible tri
   expect(html).toContain('aria-label="Compare samplers"');
   expect(html).toContain('class="compare-chip"');
 });
+
+it("labels retained GP proposals and rewound random history correctly", () => {
+  const initial = moveTwoParamGpPlayback(emptyTwoParamGpPlayback(), 20, 42);
+  const settings = { ...gpDefaults, startupTrials: 200 };
+  const retained = moveTwoParamGpPlayback(initial, 21, 42, settings);
+  const render = (run: typeof retained) => renderToStaticMarkup(
+    <Play3DPerformance {...run} seed={42} objectivePreset="multimodal" sampler="gp" gpSettings={settings} />,
+  );
+  expect(render(initial)).toContain("GP is solid purple.");
+  expect(render(retained)).toContain("GP is solid purple.");
+  expect(render(moveTwoParamGpPlayback(retained, 5, 42, settings))).toContain("Random only is solid purple.");
+});
+
+it("shows small signed best values in the scoreboard", () => {
+  const html = renderToStaticMarkup(<ProgressPlot title="Progress" definition="" tpe={[1]} currentLabel="GP" tpeBest={[-0.00001]} />);
+  expect(html).toContain("-1.0e-5");
+});

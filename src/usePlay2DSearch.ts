@@ -195,7 +195,7 @@ export function usePlay2DSearch({ active, sharedSettings, navigation, defaultSea
 
   return {
     search, isGp, trials: isGp ? gpPlayback.trials : tpeTrials, comparedTrials,
-    tpeTrials, tpeConfig, tpeProposals: playback.proposals, gpModel, gpProposal,
+    tpeTrials, tpeConfig, tpeProposals: playback.proposals, gpProposals: gpPlayback.proposals, gpModel, gpProposal,
     selected, hoverX, select: setSelected, hover: setHoverX,
     seekError, cancelSeek, changeCompare, changeSampler, focusSampler, editTpe, editGp,
     changeObjective: (preset: ObjectivePreset) => restartSearch({ ...search, preset }),

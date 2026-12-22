@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { comparisonAxis, comparisonFloor, comparisonTrialAxis } from "./comparison";
+import { formatBest, comparisonAxis, comparisonFloor, comparisonTrialAxis } from "./comparison";
 import { getCompareSampler, getSampler, type SamplerId } from "./samplers";
 import { useChartTypeScale } from "./usePlotSize";
 
@@ -28,7 +28,7 @@ export type ProgressSeries = {
   onSelect?: () => void;
 };
 
-const formatObjective = (value: number | null) => value === null || !Number.isFinite(value) ? "—" : Math.abs(value) >= 1000 ? value.toFixed(1) : value.toFixed(3);
+const formatObjective = (value: number | null) => value === null || !Number.isFinite(value) ? "—" : Math.abs(value) >= 1000 ? value.toFixed(1) : formatBest(value);
 const formatMetric = (value: number | null | undefined) => value === undefined || (value !== null && !Number.isFinite(value)) ? "—" : value === null ? "∞" : value === 0 ? "0" : value < 0.001 ? value.toExponential(1) : value >= 1000 ? value.toFixed(1) : value.toFixed(3);
 
 export function ProgressPlot({ title, definition, tpe, random, third, currentLabel, currentSampler = "tpe", extraSeries = [], tpeBest, tpeFeasible, randomBest, randomFeasible, onSeek, active = true, curve = "step", metricLabel }: {
