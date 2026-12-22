@@ -28,12 +28,12 @@ For a new sampler, start with its engine and typed page adapter. Declare page
 availability and constraints in [samplers](../src/samplers.ts), then wire its
 settings, [share codec](../src/shareSearch.ts), playback, plot and comparison
 series. Test seeded replay, unknown values, old links and unsupported states.
-Random is a comparison baseline. GP and CMA-ES links can retain a constraint
+Uniform Random is a first-class sampler in Play 2D and Play 3D (#208). GP and CMA-ES links can retain a constraint
 so Play 3D can explain why playback is disabled and offer recovery.
 
 ## Delivery order
 
-Steps 1–5 and the first part of step 6 are implemented. The TPE lesson now composes
+Steps 1–6 are implemented, including [comparison data](../src/ProgressComparison.tsx), the [progress plot](../src/ProgressPlot.tsx) and its [layout](../src/progressPlotLayout.ts). The TPE lesson now composes
 [tutorial behavior](../src/useLabGuide.ts), [observation controls](../src/LabObservations.tsx),
 [density lanes](../src/LabDensityLane.tsx) and [candidate rendering](../src/LabCandidateLayer.tsx).
 Both lanes share [one canvas gesture](../src/useLabStrum.ts) and [one label layout](../src/labObservationLayout.ts).
@@ -45,7 +45,7 @@ Keep behavior fixes and performance experiments in separate diffs.
 3. **[Isolate Lab audio lifetime](../src/useLabAudio.ts).** Let `useLabAudio(visible)` own the existing audio instance, enable/pending/error state, visibility subscription, hash-change stop and disposal. Keep gesture-triggered playback synchronous in handlers. The page controls prompt dismissal and focus. Verify rapid hide/show, enable failure, navigation and unmount with [audio tests](../src/labAudio.test.ts) and audible browser checks.
 4. **Separate Lab transitions.** Resolve the [prediction disclosure bug](https://github.com/Kaichi-Irie/tpe-playground/issues/164) in its own change before freezing scoring behavior. First test the table below. Extract a pure transition function for history, stage prerequisites and round state. Use distinct actions for the four entry points. Reuse [sampling](../src/labSampling.ts), [missions](../src/labMissions.ts), [prediction](../src/labPrediction.ts) and [stage definitions](../src/labStages.ts). Keep audio, timers, focus and animation commands in React.
 5. **Separate Lab guidance and drawing.** Derive guide inputs from committed lesson state. Retire previous hints before recording new ones. Move observation layout and label placement to pure functions, preserving collision order and keyboard targets. Then split observation and candidate layers around the existing [density hook](../src/useLabDensityPlot.ts). Keep playhead position separate from the selected stage. This gives [future chapters](https://github.com/Kaichi-Irie/tpe-playground/issues/88) a concrete pattern without defining a chapter framework now.
-6. **Simplify comparison data.** First derive metric values, best values and optional feasible counts once per displayed run in [comparison.ts](../src/comparison.ts). Then migrate plot inputs in a separate change to a series list with stable IDs and an explicit current series. Preserve legend versus drawing order, styles, button focus, pinned trials, null infeasible prefixes, relative 2D gaps, absolute 3D gaps and average regret. Keep the inactive-panel early return and 3D alternate-history scheduling.
+6. **[Simplify comparison data](../src/ProgressComparison.tsx) (completed).** First derive metric values, best values and optional feasible counts once per displayed run in [comparison.ts](../src/comparison.ts). Then migrate plot inputs in a separate change to a series list with stable IDs and an explicit current series. Preserve legend versus drawing order, styles, button focus, pinned trials, null infeasible prefixes, relative 2D gaps, absolute 3D gaps and average regret. Keep the inactive-panel early return and 3D alternate-history scheduling.
 
 ### Adding GP and CMA-ES lessons
 
@@ -77,21 +77,20 @@ separate from public share links, which start at trial zero.
 
 Local baseline on Node 22.14.0, macOS arm64. `npm run check` passed 1,074
 tests in 65 files, type checking and production build. These measurements
-isolate JavaScript work. Browser latency and frame rates remain unmeasured
-for this revision.
+isolate JavaScript work. Browser latency and frame rates were not measured for that baseline; the later progress plot hover sweep is recorded below.
 
 | Operation | Median time | Decision |
 | --- | ---: | --- |
 | Lab default example, full explanation vs split alone | 0.158 ms vs 0.0007 ms | Simplify the split feedback path before moving Lab transitions |
 | Play 2D, format two 501-point density paths | 0.20 ms | Skip absent or hidden curves when separating geometry. Profile before caching. |
-| Progress plot, format four 200-point series | 0.17–0.18 ms | Revisit after series inputs are stable, only if hover traces justify it |
+| Progress plot, layout and four 200-point step curves | 0.20 ms (p95 0.24 ms) | Keep layout and path formatting uncached; no memoization cache is justified |
 | Two-parameter TPE, multivariate pointwise vs shared grid | 5.71 ms vs 2.49 ms | Retain existing shared grid |
 | Two-parameter TPE, univariate pointwise vs shared grid | 8.83 ms vs 0.41 ms | Retain existing shared grid |
 
 - **Before Lab extraction.** In `StepExplanation.change`, a gamma-only edit in Split builds an explanation for immediate feedback, sorts twice for sound and builds the explanation again during render. Use the current partition count and one `splitTrials(history, gamma)` result for both feedback and sound. Leave the full fit to render. Preserve winner-dependent paths, especially the prior mission. Check arrow keys, slider, ties, count boundaries, announcements and sound. Avoid inventing a second rounding rule.
 - **During comparison cleanup.** In best-gap mode, reuse each best-so-far array for the scoreboard and gap calculation. Preserve finite-value checks and the positive-minimum guard for relative values. Avoid repeated slicing when a series is already the displayed prefix. Test rewind, an unavailable alternate run and a prefix with no feasible trial.
 - **During Lab layout extraction.** [Observation layout](../src/labObservationLayout.ts) indexes kernels by trial ID when the model changes. Each animation frame projects the resulting list in history order. A local projection probe with 100 observations and an unchanged fit took about 0.061 ms per frame before extraction and 0.001 ms afterward. With 10 observations the difference was about 0.001 ms. These timings exclude label placement, rendering and model updates.
-- **After extraction, if measured.** Profile a foreground pointer sweep over the open Performance panel. Separate axis and path computation from inspection if they dominate. Keep the hover fraction because a stationary pointer must track the rescaled axis across trial 10 → 11.
+- **After comparison extraction.** An isolated Vite SSR measurement of `progressPlotLayout` and four 200-point `progressPath` step curves on Node 22 / macOS arm64 (100 warmups, 31 × 20-call batches) took a median 0.20 ms and p95 0.24 ms. In a foreground production preview of Play 3D with 200 trials × 4 series (TPE, CMA-ES, GP and Random), all 60 pointer positions swept across the SVG plot updated responsively: `mouse.move` median 12 ms / p95 14 ms, and move plus DOM inspection readout median 17 ms / p95 22 ms. Hover re-renders only `ProgressPlot`, without recomputing `ComparisonPanel` metrics. Keep layout and path formatting uncached; no memoization cache is justified. Keep the hover fraction because a stationary pointer must track the rescaled axis across trial 10 → 11.
 - **Leave intact.** GP training versus scoring reuse, the shared prediction lattice, worker cancellation, hidden 3D layers, canvas rendering, deferred scenes and Lab density sampling already have dedicated paths. No additional worker, global cache or renderer rewrite is proposed.
 
 ### Repeating the measurements

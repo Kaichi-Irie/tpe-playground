@@ -1,169 +1,159 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it } from "vitest";
-import { defaults, runSearch, trialLimit } from "./oneParamTpe";
-import { ComparisonPanel, ProgressComparison, withComparedRandom } from "./ProgressComparison";
-import { randomOneParamTrials } from "./randomBaseline";
+import { expect, it, vi } from "vitest";
+import * as objectives from "./objectives";
+import { defaults, runSearch } from "./oneParamTpe";
+import { ComparisonPanel, ProgressComparison } from "./ProgressComparison";
+import { ProgressPlot } from "./ProgressPlot";
+import { emptyOneParamRandomPlayback, moveOneParamRandomPlayback } from "./randomBaseline";
+import { clickButton, findElements, propsOf, renderStatefully } from "./testRender";
 
-const randomRow = '<span class="comparison-extra" style="--series-color:var(--sampler-random);--series-dash:7 5" data-dashed="true"><i aria-hidden="true"></i>Random</span>';
+vi.mock("react", { spy: true });
 
-it.each([0, 5])("labels default Play 2D performance as TPE at trial %i", (step) => {
-  const seed = 42;
-  const objectivePreset = "multimodal";
-  const run = runSearch(seed, step, 0, { ...defaults, objectivePreset });
-  const html = renderToStaticMarkup(<ProgressComparison {...run} randomOnly={false} seed={seed} objectivePreset={objectivePreset} />);
-  expect(html).toContain('class="comparison-tpe" data-current="true"><i aria-hidden="true"></i>TPE');
-  expect(html).toContain("Best so far: TPE versus Random");
-  expect(html).toContain(randomRow);
-  expect(html).toContain("Random is dashed gray.");
+type PanelProps = Parameters<typeof ComparisonPanel>[0];
+
+const objectivePreset = "multimodal";
+const tpeTrials = runSearch(42, 5, 0, { ...defaults, objectivePreset }).trials;
+const randomTrials = moveOneParamRandomPlayback(emptyOneParamRandomPlayback(), 5, 42, objectivePreset).trials;
+const panelProps: PanelProps = { trials: tpeTrials, currentLabel: "TPE", currentSampler: "tpe", comparedTrials: [{ id: "random", trials: randomTrials }], minimum: 1 };
+const comparisonProps = {
+  trials: tpeTrials, objectivePreset, currentSampler: "tpe", currentLabel: "TPE",
+  comparedTrials: [{ id: "random", trials: randomTrials }], compare: ["random"], onCompareChange: () => {},
+} as const;
+
+const plotOf = (props: Partial<PanelProps> = {}) =>
+  propsOf(renderStatefully(() => ComparisonPanel({ ...panelProps, ...props }))(), ProgressPlot);
+const row = (html: string, id: string) => html.match(new RegExp(`<tr data-series-id="${id}".*?</tr>`))?.[0];
+const focusButton = (label: string) => `title="Switch main view to ${label}"`;
+
+it("orders the current, alternate and compared runs in one series list", () => {
+  const { series } = plotOf({
+    alternate: { label: "Filling off", trials: tpeTrials },
+    comparedTrials: [{ id: "gp", trials: tpeTrials }, { id: "random", trials: randomTrials }, { id: "cmaes", trials: tpeTrials }],
+  });
+  expect(series.map(({ id, role, label, colorToken, colorName, line }) => [id, role, label, colorToken, colorName, line])).toEqual([
+    ["tpe", "current", "TPE", "--sampler-tpe", "blue", "solid"],
+    ["alternate-filling", "alternate", "Filling off", "--acquisition", "purple", "dotted"],
+    ["gp", "comparison", "GP", "--sampler-gp", "purple", "solid"],
+    ["random", "comparison", "Random", "--sampler-random", "gray", "dashed"],
+    ["cmaes", "comparison", "CMA-ES", "--sampler-cmaes", "green", "solid"],
+  ]);
 });
 
-it("labels Play 2D performance as random only when configured for random search with no TPE proposals", () => {
-  const seed = 42;
-  const objectivePreset = "multimodal";
-  const run = runSearch(seed, 12, 0, { ...defaults, startupTrials: trialLimit, objectivePreset });
-  const html = renderToStaticMarkup(<ProgressComparison {...run} randomOnly seed={seed} objectivePreset={objectivePreset} />);
-  expect(html).toContain('class="comparison-tpe" data-current="true"><i aria-hidden="true"></i>Random only');
-  expect(html).toContain("Best so far: Random only versus Random");
-  expect(html).toContain("Random only is solid blue.");
-});
-
-it("keeps the Play 2D TPE label when the current setting changes to random only after a TPE proposal", () => {
-  const seed = 42;
-  const objectivePreset = "multimodal";
-  const run = runSearch(seed, 12, 0, { ...defaults, objectivePreset });
-  const html = renderToStaticMarkup(<ProgressComparison {...run} randomOnly seed={seed} objectivePreset={objectivePreset} />);
-  expect(html).toContain('class="comparison-tpe" data-current="true"><i aria-hidden="true"></i>TPE');
+it("derives each series from its own trials, up to the current run's length", () => {
+  const values = (...ys: number[]) => ys.map((y, index) => ({ id: index + 1, x: 0, y }));
+  const props = { trials: values(4, 3), comparedTrials: [{ id: "gp" as const, trials: values(2, 3, 1) }], minimum: 1 };
+  expect(plotOf(props)).toMatchObject({ curve: "step", metricLabel: "Rel. gap", series: [
+    { values: [3, 2], bestValues: [4, 3] },
+    { values: [1, 1], bestValues: [2, 2] },
+  ] });
+  expect(plotOf({ ...props, minimum: 2, relative: false })).toMatchObject({ metricLabel: "Gap", series: [{ values: [2, 1] }, { values: [0, 0] }] });
 });
 
 it.each([
-  ["Current run", "cmaes", "cmaes", "green"],
-  ["CMA-ES", undefined, "tpe", "blue"],
-] as const)("colors the %s series from the sampler ID", (currentLabel, currentSampler, sampler, color) => {
-  const html = renderToStaticMarkup(<ComparisonPanel trials={[]} randomTrials={[]} minimum={1} currentLabel={currentLabel} currentSampler={currentSampler} />);
-  expect(html).toContain(`data-sampler="${sampler}" style="--comparison-current:var(--sampler-${sampler})"`);
+  ["Random only", "tpe", "blue"],
+  ["Random only", "gp", "purple"],
+  ["CMA-ES", "cmaes", "green"],
+  ["Random", "random", "gray"],
+] as const)("colors the current %s run from the %s sampler", (currentLabel, currentSampler, color) => {
+  const html = renderToStaticMarkup(<ComparisonPanel {...panelProps} currentLabel={currentLabel} currentSampler={currentSampler} comparedTrials={[]} />);
+  expect(row(html, currentSampler)).toContain(`data-role="current" data-current="true" style="--series-color:var(--sampler-${currentSampler})"`);
+  expect(html).toContain(`Best so far: ${currentLabel}`);
+  // The main view stays solid even for Random, which is dashed when compared.
   expect(html).toContain(`${currentLabel} is solid ${color}.`);
 });
 
-it.each(["GP", "Random only"])("renders the Play 2D %s performance series in purple", (currentLabel) => {
-  const html = renderToStaticMarkup(<ProgressComparison trials={[{ id: 1, x: 0, y: 3 }]}
-    currentSampler="gp" currentLabel={currentLabel} randomOnly={currentLabel === "Random only"} seed={42} objectivePreset="multimodal" />);
-  expect(html).toContain('data-sampler="gp" style="--comparison-current:var(--sampler-gp)"');
-  expect(html).toContain(`${currentLabel} is solid purple.`);
-});
-
-it("hides Random and shows the current objective and gap in the scoreboard", () => {
-  const html = renderToStaticMarkup(<ComparisonPanel trials={[{ id: 1, x: 0, y: 3 }]} randomTrials={[{ id: 1, x: 0, y: 5 }]} minimum={1} currentLabel="TPE" showRandom={false} />);
-  expect(html).toContain("Best so far: TPE");
-  expect(html).not.toContain("sampler-random");
-  expect(html).not.toContain("random-progress-line");
+it("shows only the current objective and gap when nothing is compared", () => {
+  const html = renderToStaticMarkup(<ComparisonPanel {...panelProps} trials={[{ id: 1, x: 0, y: 3 }]} comparedTrials={[]} />);
+  expect(html.match(/<tr data-series-id/g)).toHaveLength(1);
+  expect(html).not.toContain("Random");
   expect(html).toContain("Best f(x)");
   expect(html).toContain("Rel. gap");
-  expect(html).toContain('class="comparison-num">3.000</td>');
-  expect(html).toContain('class="comparison-num">2.000</td>');
-  const empty = renderToStaticMarkup(<ComparisonPanel trials={[]} randomTrials={[]} minimum={1} currentLabel="TPE" />);
-  expect(empty).toContain('class="comparison-num">—</td>');
+  expect(row(html, "tpe")).toContain('<td class="comparison-num">3.000</td><td class="comparison-num">2.000</td>');
 });
 
 it("places comparison controls inside the panel when supplied", () => {
-  const html = renderToStaticMarkup(<ProgressComparison trials={[]} randomOnly={false} seed={42} objectivePreset="multimodal" compare={[]} onCompareChange={() => {}} />);
+  const html = renderToStaticMarkup(<ProgressComparison {...comparisonProps} />);
   expect(html).toContain('aria-label="Samplers shown"');
-  expect(html).toContain('class="compare-chip"');
-  expect(html).not.toContain('class="comparison-extra"');
-});
-
-it("skips both chart and random sampling when closed, and sampling when Random is off", () => {
-  const props = { trials: [], randomOnly: false, seed: -1, objectivePreset: "multimodal" } as const;
-  expect(renderToStaticMarkup(<ProgressComparison {...props} active={false} />)).toBe("");
-  expect(renderToStaticMarkup(<ProgressComparison {...props} compare={[]} />)).toContain("Best so far");
-  expect(() => renderToStaticMarkup(<ProgressComparison {...props} />)).toThrow("Invalid seed.");
+  expect(html).toMatch(/aria-pressed="true" aria-disabled="true" data-current="true" style="--compare-color:var\(--sampler-tpe\)" title="Shown in main view">/);
+  expect(html).toMatch(/class="compare-chip" aria-pressed="true"><i aria-hidden="true" class="compare-swatch is-dashed"[^>]*><\/i>Random<\/button>/);
+  expect(html).toMatch(/class="compare-chip" aria-pressed="false"><i aria-hidden="true" class="compare-swatch"[^>]*><\/i>GP<\/button>/);
+  expect(renderToStaticMarkup(<ComparisonPanel {...panelProps} />)).not.toContain("compare-chip");
 });
 
 it("renders a synchronized comparison with no results before evaluation", () => {
-  const html = renderToStaticMarkup(<ProgressComparison trials={[]} randomOnly={false} seed={42} objectivePreset="multimodal" />);
-  expect(html).toContain("Best so far");
-  expect(html).toContain(randomRow);
-  expect(html).not.toContain("evaluations each");
+  const html = renderToStaticMarkup(<ProgressComparison {...comparisonProps} trials={[]} comparedTrials={[{ id: "random", trials: [] }]} />);
+  expect(html).toContain("Best so far: TPE versus Random");
+  expect(row(html, "random")).toContain('<td class="comparison-num">—</td>');
   expect(html).toContain("Play or step forward");
   expect(html).toContain("to compare progress.");
   expect(html).toContain("Average regret");
-  expect(html).not.toContain("Curated");
-  expect(html).not.toContain("selected for");
-  expect(html).not.toContain("Comparison scale");
   expect(html).toContain("Comparison metric");
-  expect(html).not.toContain("Absolute error because");
   expect(html).toContain('aria-label="About Best so far"');
   expect(html).toContain("Lower is better");
-  expect(html).not.toContain("Comparison setup");
-  expect(html).not.toContain("About this metric");
 });
 
-const seed = 42;
-const objectivePreset = "multimodal";
-const tpeTrials = runSearch(seed, 5, 0, { ...defaults, objectivePreset }).trials;
-const randomTrials = randomOneParamTrials(seed, objectivePreset).slice(0, 5);
-const focusButton = (label: string) => `title="Switch main view to ${label}"`;
-
-it("lets Random be focused like any other compared sampler", () => {
-  const html = renderToStaticMarkup(<ProgressComparison trials={tpeTrials} randomOnly={false} seed={seed} objectivePreset={objectivePreset}
-    comparedTrials={[{ id: "gp", trials: tpeTrials }]} compare={["random", "gp"]} onCompareChange={() => {}} onFocusSampler={() => {}} />);
-  expect(html).toContain("Best so far: TPE, Random, GP");
-  expect(html).toContain(focusButton("Random"));
-  expect(html).toContain(focusButton("GP"));
-  expect(html).toContain('style="--series-color:var(--sampler-random);--series-dash:7 5" data-dashed="true"><i aria-hidden="true"></i>Random</span><span class="comparison-focus-arrow" aria-hidden="true">⇄</span>');
-  expect(html).toContain("Random is dashed gray.");
-  expect(html.match(/<i aria-hidden="true"><\/i>Random</g)).toHaveLength(1);
-  expect(html).not.toContain("random-progress-line");
-
-  // Without `compare`, Random follows the other compared samplers.
-  const appended = renderToStaticMarkup(<ProgressComparison trials={tpeTrials} randomOnly={false} seed={seed} objectivePreset={objectivePreset} comparedTrials={[{ id: "gp", trials: tpeTrials }]} />);
-  expect(appended).toContain("Best so far: TPE, GP, Random");
+it("renders nothing and finds no minimum while closed", () => {
+  const findMinimum = vi.spyOn(objectives, "findObjectiveMinimum");
+  try {
+    expect(renderToStaticMarkup(<ProgressComparison {...comparisonProps} active={false} />)).toBe("");
+    expect(findMinimum).not.toHaveBeenCalled();
+    expect(renderToStaticMarkup(<ProgressComparison {...comparisonProps} active />)).toContain("Best so far: TPE versus Random");
+    expect(findMinimum).toHaveBeenCalledExactlyOnceWith(objectivePreset);
+  } finally { findMinimum.mockRestore(); }
 });
 
-it("turns direct Random trials into a focusable compared run without duplicating it", () => {
-  const html = renderToStaticMarkup(<ComparisonPanel trials={tpeTrials} randomTrials={randomTrials} minimum={1} currentLabel="TPE" onFocusSampler={() => {}} />);
-  expect(html).toContain(focusButton("Random"));
-  expect(html).toContain("Best so far: TPE versus Random");
-  const both = renderToStaticMarkup(<ComparisonPanel trials={tpeTrials} randomTrials={randomTrials} comparedTrials={[{ id: "random", trials: randomTrials }]} minimum={1} currentLabel="TPE" />);
-  expect(both.match(/<i aria-hidden="true"><\/i>Random</g)).toHaveLength(1);
+it("unmounts the plot while closed and keeps the selected metric for reopening", () => {
+  let active = true;
+  const render = renderStatefully(() => ComparisonPanel({ ...panelProps, active }));
+  const plots = () => findElements(render(), ({ type }) => type === ProgressPlot);
+  expect(propsOf(render(), ProgressPlot).title).toBe("Best so far");
+  clickButton(render(), "Average regret");
+  expect(propsOf(render(), ProgressPlot)).toMatchObject({ title: "Average regret", curve: "line", metricLabel: "Avg regret" });
+  active = false;
+  expect(plots()).toHaveLength(0);
+  active = true;
+  expect(plots()).toHaveLength(1);
+  expect(propsOf(render(), ProgressPlot).title).toBe("Average regret");
 });
 
-it("orders synthesized Random runs by the compare selection", () => {
-  const gp = { id: "gp", trials: [] } as const;
-  const tpe = { id: "tpe", trials: [] } as const;
-  const random = { id: "random", trials: [] } as const;
-  expect(withComparedRandom([gp, tpe], [], ["gp", "random", "tpe"])).toEqual([gp, random, tpe]);
-  expect(withComparedRandom([gp], [], ["random", "gp"])).toEqual([random, gp]);
-  expect(withComparedRandom([gp], [])).toEqual([gp, random]);
-  expect(withComparedRandom(undefined, [])).toEqual([random]);
-  const existing = [random, gp];
-  expect(withComparedRandom(existing, [], ["gp", "random"])).toBe(existing);
-  expect(withComparedRandom(existing, undefined)).toBe(existing);
+it("offers a focus button for every compared run but not the current or alternate run", () => {
+  const onFocusSampler = vi.fn();
+  const props: PanelProps = {
+    ...panelProps, onFocusSampler, alternate: { label: "Filling off", trials: tpeTrials },
+    comparedTrials: [{ id: "random", trials: randomTrials }, { id: "gp", trials: tpeTrials }],
+  };
+  const html = renderToStaticMarkup(<ComparisonPanel {...props} />);
+  expect(html).toContain("Best so far: TPE, Filling off, Random, GP");
+  expect(html.match(/class="comparison-focus-button"/g)).toHaveLength(2);
+  expect(row(html, "random")).toContain(focusButton("Random"));
+  expect(row(html, "gp")).toContain(focusButton("GP"));
+  plotOf(props).series.forEach(({ onSelect }) => onSelect?.());
+  expect(onFocusSampler.mock.calls).toEqual([["random"], ["gp"]]);
+  expect(renderToStaticMarkup(<ComparisonPanel {...panelProps} />)).not.toContain("comparison-focus-button");
 });
 
-it("shows a focused Random run in solid gray compared with TPE", () => {
-  // An invalid seed proves the focused view never samples a Random baseline.
-  const html = renderToStaticMarkup(<ProgressComparison trials={randomTrials} randomOnly seed={-1} objectivePreset={objectivePreset} currentSampler="random"
-    comparedTrials={[{ id: "tpe", trials: tpeTrials }, { id: "random", trials: randomTrials }]} compare={["tpe", "random"]} onCompareChange={() => {}} onFocusSampler={() => {}} />);
-  expect(html).toContain('data-sampler="random" style="--comparison-current:var(--sampler-random)"');
-  expect(html).toContain('class="comparison-tpe" data-current="true"><i aria-hidden="true"></i>Random<span class="comparison-viewing-tag">Viewing</span>');
+it("compares a focused Random run with TPE", () => {
+  const html = renderToStaticMarkup(<ProgressComparison {...comparisonProps} trials={randomTrials} currentSampler="random" currentLabel="Random"
+    comparedTrials={[{ id: "tpe", trials: tpeTrials }]} compare={["tpe"]} onFocusSampler={() => {}} />);
   expect(html).toContain("Best so far: Random versus TPE");
   expect(html).toContain("Random is solid gray. TPE is solid blue.");
+  expect(row(html, "random")).toContain('Random<span class="comparison-viewing-tag">Viewing</span>');
   expect(html).toContain(focusButton("TPE"));
   expect(html).not.toContain(focusButton("Random"));
-  expect(html).not.toContain("Random only");
-  expect(html).not.toContain("comparison-extra\" style=\"--series-color:var(--sampler-random)");
-  expect(html).toMatch(/aria-pressed="true" aria-disabled="true" data-current="true" style="--compare-color:var\(--sampler-random\)" title="Shown in main view"><i aria-hidden="true" class="compare-swatch is-dashed"[^>]*><\/i>Random<\/button>/);
-  expect(html).toMatch(/class="compare-chip" aria-pressed="true"><i aria-hidden="true" class="compare-swatch"[^>]*><\/i>TPE<\/button>/);
 });
 
-it("enables feasible metrics without an alternate run when constrained is true", () => {
+it.each([false, true])("uses feasible metrics when constrained (alternate run: %s)", (hasAlternate) => {
   const trials = randomTrials.map((trial, index) => ({ ...trial, feasible: index > 1 }));
-  const html = renderToStaticMarkup(<ComparisonPanel trials={trials} minimum={0} currentLabel="Random" currentSampler="random" constrained
-    comparedTrials={[{ id: "tpe", trials }]} compareControls={{ page: "play-2d", selected: ["tpe"], onChange: () => {} }} />);
+  const html = renderToStaticMarkup(<ComparisonPanel {...panelProps} trials={trials} minimum={0} relative={false} constrained
+    alternate={hasAlternate ? { label: "Filling off", trials } : undefined}
+    comparedTrials={[{ id: "random", trials }]} compareControls={{ page: "play-2d", selected: ["random"], onChange: () => {} }} />);
   expect(html).toContain("Feasible</th>");
   expect(html).toContain(">∞</text>");
   expect(html).not.toContain("Average regret");
-  expect(html).not.toContain("comparison-third");
-  expect(html).not.toContain("third-progress");
   expect(html).toContain('disabled="" title="GP does not support constraints"');
+  expect(html).toContain(hasAlternate ? "Best so far: TPE, Filling off, Random" : "Best so far: TPE versus Random");
+  for (const id of hasAlternate ? ["tpe", "alternate-filling", "random"] : ["tpe", "random"]) {
+    expect(row(html, id)).toContain('<td class="comparison-num">3 / 5</td>');
+  }
+  if (!hasAlternate) expect(row(html, "alternate-filling")).toBeUndefined();
 });

@@ -1,10 +1,11 @@
 import { gpDefaults } from "./gpSettings";
 import { emptyOneParamGpPlayback, moveOneParamGpPlayback } from "./oneParamGp";
 import { expect, it } from "vitest";
-import { gpRunLabel, formatBest, comparisonRun, bestSoFar, comparisonTrialAxis, comparisonAxis, comparisonFloor, averageRegret } from "./comparison";
+import { currentRunLabel, gpRunLabel, formatBest, comparisonRun, bestSoFar, comparisonTrialAxis, comparisonAxis, comparisonFloor, averageRegret } from "./comparison";
 import { emptyPlayback, keepObservations, movePlayback } from "./playback";
 import { objectivePresets, type ObjectivePreset } from "./objectives";
-import { defaults, runSearch } from "./oneParamTpe";
+import { defaults, runSearch, trialLimit } from "./oneParamTpe";
+import { emptyTwoParamPlayback, moveTwoParamPlayback, twoParamDefaultModelSettings } from "./twoParamTpe";
 
 it("tracks cumulative minima, including ties and negative values, without changing observations", () => {
   const trials = [3, 4, 1, 1, -2, 0].map((y, i) => ({ id: i + 1, x: 0, y }));
@@ -113,6 +114,36 @@ it("derives each run's metric, best values, and feasible counts", () => {
   expect(comparisonRun([], 0, "regret")).toEqual({ values: [], bestValues: [] });
   expect(() => comparisonRun([], 0, "relative")).toThrow("positive minimum");
   expect(() => comparisonRun([{ id: 1, x: 0, y: NaN }], 0, "absolute")).toThrow("finite");
+});
+
+it("labels a TPE run as random only until it has a TPE proposal", () => {
+  expect(currentRunLabel([], false)).toBe("TPE");
+  expect(currentRunLabel([], true)).toBe("Random only");
+  const randomOnly = runSearch(42, 12, 0, { ...defaults, startupTrials: trialLimit });
+  expect(currentRunLabel(randomOnly.proposals, true)).toBe("Random only");
+  expect(currentRunLabel(randomOnly.proposals, false)).toBe("TPE");
+  // A committed TPE proposal outlives a later random-only setting.
+  expect(currentRunLabel(runSearch(42, 12, 0, defaults).proposals, true)).toBe("TPE");
+});
+
+it("labels constrained runs from their TPE proposals before the current filling setting", () => {
+  const on = { ...twoParamDefaultModelSettings, constraintPreset: "disk", startupTrials: 2, infeasibleFilling: true } as const;
+  const off = { ...on, infeasibleFilling: false };
+  const startup = moveTwoParamPlayback(emptyTwoParamPlayback(), 2, 42, "multivariate", on);
+  const filled = moveTwoParamPlayback(startup, 4, 42, "multivariate", on);
+  const unfilled = moveTwoParamPlayback(startup, 4, 42, "multivariate", off);
+  const mixed = moveTwoParamPlayback(filled, 5, 42, "multivariate", off);
+  expect(currentRunLabel(startup.proposals, false, true)).toBe("Filling on");
+  expect(currentRunLabel(startup.proposals, false, false)).toBe("Filling off");
+  expect(currentRunLabel(startup.proposals, true, true)).toBe("Random only");
+  expect(currentRunLabel(filled.proposals, false, false)).toBe("Filling on");
+  expect(currentRunLabel(unfilled.proposals, false, true)).toBe("Filling off");
+  expect(currentRunLabel(mixed.proposals, false, false)).toBe("This run (mixed settings)");
+});
+
+it("labels GP runs without history from the current setting", () => {
+  expect(gpRunLabel([], false)).toBe("GP");
+  expect(gpRunLabel([], true)).toBe("Random only");
 });
 
 it("labels committed GP history after settings changes and rewind", () => {

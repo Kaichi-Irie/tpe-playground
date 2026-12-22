@@ -54,11 +54,3 @@ export function moveTwoParamRandomPlayback(state: TwoParamRandomPlayback, target
     (past) => proposeTwoParamRandom(past.length, seed, constraintPreset)!, evaluate);
   return { trials, proposals: [] };
 }
-
-export function randomOneParamTrials(seed: number, objectivePreset: ObjectivePreset): Trial[] {
-  return [...moveOneParamRandomPlayback(emptyOneParamRandomPlayback(), trialLimit, seed, objectivePreset).trials];
-}
-
-export function randomTwoParamTrials(seed: number, objectivePreset: TwoParamObjectivePreset, constraintPreset: TwoParamConstraintPreset): TwoParamTrial[] {
-  return [...moveTwoParamRandomPlayback(emptyTwoParamRandomPlayback(), twoParamTrialLimit, seed, objectivePreset, constraintPreset).trials];
-}
