@@ -1375,3 +1375,19 @@ main.page-lab > header.app-header { height: var(--app-header-height); }
 .comparison-chart svg.is-interactive { cursor: crosshair; }
 .comparison-inspect-line { stroke: var(--muted); stroke-width: 1; opacity: .85; pointer-events: none; }
 .comparison-inspect-point { stroke-width: 2; pointer-events: none; }
+
+.performance-sparkline { pointer-events: none; margin-right: 6px; }
+@media (min-width: 1000px) {
+  .visual-workspace { --performance-width: calc(var(--type-sm) * 11 + 86px); }
+  .visual-workspace > .performance-monitor > summary { grid-template-columns: 82px minmax(0, 1fr); align-items: center; }
+  .performance-sparkline { grid-column: 1; grid-row: 1 / 3; }
+  .performance-monitor > summary > span { grid-column: 2; }
+}
+@media (701px <= width < 1000px) {
+  .visual-workspace > .performance-monitor > summary:has(.performance-sparkline) { gap: 0; padding-block: 0; line-height: 1.15; }
+  .performance-sparkline { width: 100%; height: 18px; }
+}
+@media (max-width: 480px) {
+  .visual-workspace .performance-monitor > summary:has(.performance-sparkline) { flex-direction: column; gap: 1px; justify-content: center; }
+  .performance-sparkline { height: 17px; margin: 0; }
+}
