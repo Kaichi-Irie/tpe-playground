@@ -1,6 +1,7 @@
 import type { TwoParamConstraintPreset } from "./twoParamConstraints";
 import type { buildTwoParamGpView } from "./twoParamGp";
 import type { buildTwoParamCmaEsView, TwoParamSampler } from "./twoParamCmaEs";
+import type { TwoParamTrial } from "./twoParamProblem";
 import type { TwoParamProjectedPoint } from "./projectTwoParamSurface";
 import { prepareTwoParamSurface, projectTwoParamSurface } from "./projectTwoParamSurface";
 import { measurePlay3D } from "./play3dProfiling";
@@ -31,6 +32,8 @@ export interface Play3DSceneInput {
   visible: Record<"objective" | "observations" | "candidates" | "good" | "bad" | "acquisition", boolean>;
   gpVisible: Record<"objective" | "observations" | "mean" | "uncertainty" | "acquisition", boolean>;
   cmaEsVisible: Record<"objective" | "observations" | "ellipse" | "generation" | "meanPath", boolean>;
+  randomTrials?: readonly TwoParamTrial[];
+  randomVisible: Record<"objective" | "observations", boolean>;
 }
 
 type Layout = {
@@ -50,13 +53,13 @@ function prepareSurface(setInspection: (text: string) => void, mesh: TwoParamSur
 
 export function usePlay3DScene(props: Play3DSceneInput, layout: Layout) {
   const { viewMode, setInspection, objectivePreset, constraintPreset, sampler, model, gpModel, cmaEsModel, gpAcquisitionName,
-    proposal, nextPoint, visible, gpVisible, cmaEsVisible } = props;
+    proposal, nextPoint, visible, gpVisible, cmaEsVisible, randomTrials, randomVisible } = props;
   const { compact, heightScale, topLayout, project3D } = layout;
-  const isTop = viewMode === "top", isGp = sampler === "gp", isCmaEs = sampler === "cmaes";
+  const isTop = viewMode === "top", isGp = sampler === "gp", isCmaEs = sampler === "cmaes", isRandom = sampler === "random";
   const objectiveDefinition = getTwoParamObjective(objectivePreset);
   const objectiveView = useMemo(() => createTwoParamObjectiveView(objectivePreset, constraintPreset), [objectivePreset, constraintPreset]);
-  const objectiveVisible = isGp ? gpVisible.objective : isCmaEs ? cmaEsVisible.objective : visible.objective;
-  const observationsVisible = isGp ? gpVisible.observations : isCmaEs ? cmaEsVisible.observations : visible.observations;
+  const objectiveVisible = isGp ? gpVisible.objective : isCmaEs ? cmaEsVisible.objective : isRandom ? randomVisible.objective : visible.objective;
+  const observationsVisible = isGp ? gpVisible.observations : isCmaEs ? cmaEsVisible.observations : isRandom ? randomVisible.observations : visible.observations;
   const objectiveHeight = (value: number) => 0.25 + 0.75 * objectiveView.normalize(value, heightScale);
   const projectFloor = (x1: number, x2: number) => isTop ? topLayout.project(x1, x2) : project3D(x1, x2, 0);
   const cmaEsSnapshot = cmaEsModel?.snapshot;
@@ -137,7 +140,7 @@ export function usePlay3DScene(props: Play3DSceneInput, layout: Layout) {
     setInspection,
     isTop ? { tickDirection: 1, includeFloorAnchor: false } : { tickDirection: -1, includeFloorAnchor: true },
   ), [proposal, visible.candidates, isTop, topLayout, project3D, setInspection]);
-  const sceneTrials = cmaEsModel?.trials ?? gpModel?.trials ?? model?.trials ?? noTrials;
+  const sceneTrials = cmaEsModel?.trials ?? gpModel?.trials ?? model?.trials ?? randomTrials ?? noTrials;
   const scene = useMemo(() => measurePlay3D("dynamic-project", () => {
     const items: Play3DSceneItem[] = [];
     if (isTop) {
@@ -185,8 +188,9 @@ export function usePlay3DScene(props: Play3DSceneInput, layout: Layout) {
     if (observationsVisible) for (const trial of sceneTrials) {
       const p = projectTrial(trial.x1, trial.x2, trial.value);
       const group = cmaEsModel ? (highlightedGenIds?.has(trial.id) ? "cmaes-current" : "cmaes-past")
-        : isGp ? "gp" : !model?.hasPartition ? "unclassified" : model.goodIds.has(trial.id) ? "good" : "bad";
-      items.push({ id: `trial-${trial.id}`, kind: "trial", depth: p.depth + 0.02, x: p.x, y: p.y, group, feasible: model?.feasibleIds.has(trial.id) });
+        : isGp ? "gp" : isRandom ? "random" : !model?.hasPartition ? "unclassified" : model.goodIds.has(trial.id) ? "good" : "bad";
+      const feasible = model ? model.feasibleIds.has(trial.id) : isRandom && constraintPreset !== "none" ? trial.violation === 0 : undefined;
+      items.push({ id: `trial-${trial.id}`, kind: "trial", depth: p.depth + 0.02, x: p.x, y: p.y, group, feasible });
     }
     if (nextPoint) {
       const p = projectTrial(nextPoint.x1, nextPoint.x2, objectiveDefinition.evaluate(nextPoint.x1, nextPoint.x2));
@@ -196,7 +200,7 @@ export function usePlay3DScene(props: Play3DSceneInput, layout: Layout) {
     return isTop ? items
       : measurePlay3D("merge-sort", () => mergeDepthSorted(objectiveScene, items.sort((a, b) => a.depth - b.depth)));
   // Projection and scaling depend exclusively on these immutable inputs.
-  }), [model, isGp, sceneTrials, preparedGp, project3D, visible, cmaEsModel, cmaEsSnapshot, cmaEsBell, cmaEsVisible,
+  }), [model, isGp, isRandom, constraintPreset, sceneTrials, preparedGp, project3D, visible, cmaEsModel, cmaEsSnapshot, cmaEsBell, cmaEsVisible,
     objectiveVisible, observationsVisible, highlightedGenIds, nextPoint, objectiveView, heightScale, objectiveScene,
     preparedDensities, candidateScene, isTop, topLayout, topTint, topFields, setInspection]);
   return {

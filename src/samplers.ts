@@ -1,4 +1,4 @@
-export type SamplerId = "tpe" | "cmaes" | "gp";
+export type SamplerId = "tpe" | "cmaes" | "gp" | "random";
 export type SamplerPage = "play-2d" | "play-3d";
 
 export interface SamplerDefinition {
@@ -9,6 +9,7 @@ export interface SamplerDefinition {
   readonly supportsConstraints: boolean;
   readonly colorToken: `--sampler-${SamplerId}`;
   readonly colorName: string;
+  readonly dashed?: boolean;
 }
 
 export const samplers = {
@@ -39,6 +40,10 @@ export const samplers = {
     colorToken: "--sampler-gp",
     colorName: "purple",
   },
+  random: {
+    id: "random", label: "Random", shortLabel: "Rand", pages: ["play-2d", "play-3d"],
+    supportsConstraints: true, colorToken: "--sampler-random", colorName: "gray", dashed: true,
+  },
 } as const satisfies Readonly<Record<SamplerId, SamplerDefinition>>;
 
 type SamplerOnPage<Page extends SamplerPage> = {
@@ -60,32 +65,14 @@ export function supportsConstraints(id: SamplerId): boolean {
   return getSampler(id).supportsConstraints;
 }
 
-export type CompareSamplerId = SamplerId | "random";
-type CompareSamplerDefinition = Omit<SamplerDefinition, "id" | "colorToken"> & {
-  readonly id: CompareSamplerId;
-  readonly colorToken: `--sampler-${CompareSamplerId}`;
-  readonly dashed?: boolean;
-};
-
-const randomSampler = {
-  id: "random",
-  label: "Random",
-  shortLabel: "Rand",
-  pages: ["play-2d", "play-3d"],
-  supportsConstraints: true,
-  colorToken: "--sampler-random",
-  colorName: "gray",
-  dashed: true,
-} as const satisfies CompareSamplerDefinition;
-
-export function getCompareSampler(id: CompareSamplerId): CompareSamplerDefinition {
-  return id === "random" ? randomSampler : getSampler(id);
+export function defaultCompareForSampler(focus: SamplerId): SamplerId[] {
+  return [focus === "random" ? "tpe" : "random"];
 }
 
-export function compareOptionsForPage(page: SamplerPage, focus: SamplerId): readonly CompareSamplerDefinition[] {
-  return [...samplersForPage(page).filter(({ id }) => id !== focus), randomSampler];
+export function compareOptionsForPage(page: SamplerPage, focus: SamplerId): readonly SamplerDefinition[] {
+  return samplersForPage(page).filter(({ id }) => id !== focus);
 }
 
-export function comparePickerOptionsForPage(page: SamplerPage): readonly CompareSamplerDefinition[] {
-  return [...samplersForPage(page), randomSampler];
+export function comparePickerOptionsForPage(page: SamplerPage): readonly SamplerDefinition[] {
+  return samplersForPage(page);
 }

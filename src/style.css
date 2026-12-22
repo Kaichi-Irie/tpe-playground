@@ -1087,6 +1087,12 @@ main > header.app-header { height: 56px; padding: 4px 0; gap: 16px; flex-wrap: n
 .gp-sample-line { fill: none; stroke: var(--gp); stroke-opacity: .26; stroke-width: 1.2; stroke-linejoin: round; }
 .gp-mean-line { fill: none; stroke: var(--gp); stroke-width: 2.3; }
 .gp-acq-line { fill: none; stroke: var(--gp-acq); stroke-width: 1.8; }
+[data-sampler="random"] .sampler-toggle button[aria-pressed="true"] { background: var(--sampler-random); color: white; }
+[data-theme="dark"] [data-sampler="random"] .sampler-toggle button[aria-pressed="true"] { color: #111827; }
+[data-theme="dark"] [data-sampler="random"] .sampler-toggle button[aria-pressed="true"]:focus-visible { outline-color: #111827; }
+.random-point { fill: var(--sampler-random); }
+.random-legend .observations .swatch { background: var(--sampler-random); }
+.random-settings-note { margin: 0; color: var(--muted); font-size: var(--type-sm); }
 .gp-point { fill: var(--gp); }
 .gp-hover { pointer-events: none; }
 .gp-hover-line { stroke: var(--gp); stroke-opacity: .45; stroke-dasharray: 3 3; }

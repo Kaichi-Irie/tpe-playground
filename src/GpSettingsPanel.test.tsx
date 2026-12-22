@@ -53,13 +53,13 @@ it("summarizes the resolved GP length scale and current exploration setting in T
 it("applies and resets the Optuna preset while preserving the dormant manual scale and beta", () => {
   const settings = { ...gpDefaults, lengthScaleRule: "manual", lengthScale: 1.5, beta: 3 } as const;
   const { shell, onChange } = renderPanel(settings);
-  shell.onOptunaPreset();
+  shell.onOptunaPreset!();
   expect(onChange).toHaveBeenLastCalledWith(applyOptunaGpPreset(settings));
   const applied = renderPanel(onChange.mock.lastCall![0], onChange);
   expect(applied.shell.isOptunaPreset).toBe(true);
   expect(applied.html).toContain("Explore ξ");
   expect(applied.html).not.toContain("Explore β");
-  applied.shell.onReset();
+  applied.shell.onReset!();
   expect(onChange).toHaveBeenLastCalledWith(gpDefaults);
 });
 

@@ -13,7 +13,9 @@ import { Play3DCanvas } from "./Play3DCanvas";
 import { Play3DConstraintSettings } from "./Play3DConstraintSettings";
 import { CmaEsSettingsPanel } from "./CmaEsSettingsPanel";
 import { emptyTwoParamCmaEsPlayback, moveTwoParamCmaEsPlayback } from "./twoParamCmaEs";
-import { compareOptionsForPage, getCompareSampler, type CompareSamplerId } from "./samplers";
+import { compareOptionsForPage, getSampler, type SamplerId } from "./samplers";
+import { randomOneParamTrials, randomTwoParamTrials } from "./randomBaseline";
+import { RandomSettingsPanel } from "./RandomSettingsPanel";
 import * as playback from "./playback";
 import * as twoParamGp from "./twoParamGp";
 import { ModelSettingsPanel } from "./ModelSettingsPanel";
@@ -147,7 +149,9 @@ describe("Compare picker", () => {
   it("lists page-supported samplers other than the focus", () => {
     expect(compareOptionsForPage("play-2d", "gp").map(({ id }) => id)).toEqual(["tpe", "random"]);
     expect(compareOptionsForPage("play-3d", "cmaes").map(({ id }) => id)).toEqual(["tpe", "gp", "random"]);
-    expect(getCompareSampler("random")).toMatchObject({ id: "random", colorName: "gray", dashed: true, supportsConstraints: true });
+    expect(compareOptionsForPage("play-2d", "random").map(({ id }) => id)).toEqual(["tpe", "gp"]);
+    expect(compareOptionsForPage("play-3d", "random").map(({ id }) => id)).toEqual(["tpe", "cmaes", "gp"]);
+    expect(getSampler("random")).toMatchObject({ id: "random", colorName: "gray", dashed: true, supportsConstraints: true });
   });
 });
 
@@ -158,8 +162,8 @@ describe("Compare performance curves", () => {
         { id: "cmaes", label: "CMA-ES", values: [6, 1, 1], colorToken: "--sampler-cmaes", colorName: "green" },
         { id: "gp", label: "GP", values: [7, 3], colorToken: "--sampler-gp", colorName: "purple", dashed: true },
       ]} />);
-    expect(html).toContain("Best so far: TPE, CMA-ES, GP, Random search");
-    expect(html).toContain("TPE is solid blue. CMA-ES is solid green. GP is dashed purple. Random search is dashed gray.");
+    expect(html).toContain("Best so far: TPE, CMA-ES, GP, Random");
+    expect(html).toContain("TPE is solid blue. CMA-ES is solid green. GP is dashed purple. Random is dashed gray.");
     expect(html.match(/class="extra-progress-line"/g)).toHaveLength(2);
     expect(html.match(/class="extra-progress-point"/g)).toHaveLength(2);
     expect(html.match(/class="random-progress-line"/g)).toHaveLength(1);
@@ -172,8 +176,8 @@ describe("Compare performance curves", () => {
     const html = renderToStaticMarkup(<ComparisonPanel trials={trials} currentLabel="TPE" randomTrials={trials} minimum={1}
       comparedTrials={[{ id: "gp", trials: [{ id: 1, x: -1, y: 2 }, { id: 2, x: 0, y: 1 }] }]} />);
     expect(html).toContain("GP is solid purple");
-    expect(html.match(/class="extra-progress-line"/g)).toHaveLength(1);
-    expect(html.match(/class="random-progress-line"/g)).toHaveLength(1);
+    expect(html.match(/class="extra-progress-line"/g)).toHaveLength(2);
+    expect(html).toContain("--series-color:var(--sampler-random);--series-dash:7 5");
     expect(html).toContain("comparison-scoreboard");
     expect(html).toMatch(/<tr[^>]*data-current="true"[^>]*>.*?class="comparison-viewing-tag">Viewing<\/span>/);
     expect(html).toContain("comparison-num");
@@ -248,6 +252,36 @@ describe("Compare in Play", () => {
     expect(comparison().comparedTrials?.[0].trials).toHaveLength(1);
   });
 
+  it.each(["toggle", "comparison"])("focuses Random in 2D via %s and follows its history", async (method) => {
+    const render = renderStatefully(() => Play2D({ active: true, hidden: false, sharedSettings: null, visit: 0, navigation: 0 }));
+    if (method === "toggle") clickButton(render(), "Random");
+    else propsOf(render(), ProgressComparison).onFocusSampler?.("random");
+    expect(propsOf(render(), ProgressComparison).compare).toEqual(["tpe"]);
+    expect(propsOf(render(), RandomSettingsPanel)).toBeDefined();
+    for (const step of [1, 5, 2, 0]) {
+      propsOf(render(), PlaybackControls).onMove(step);
+      await vi.runAllTimersAsync();
+      expect(propsOf(render(), ProgressComparison).trials).toEqual(randomOneParamTrials(42, "multimodal").slice(0, step));
+    }
+  });
+
+  it.each(["none", "disk"] as const)("focuses Random in 3D with constraint %s", async (constraint) => {
+    const render = renderStatefully(() => Play3D({ initialViewMode: "top", startWithStartup: false, sharedSettings: new URLSearchParams(`constraint=${constraint}`) }));
+    const [details] = findElements(render(), ({ props }) => props.className === "performance-monitor");
+    (details.props as React.DetailsHTMLAttributes<HTMLDetailsElement>).onToggle?.({ currentTarget: { open: true } } as React.ToggleEvent<HTMLDetailsElement>);
+    propsOf(render(), Play3DPerformance).onFocusSampler?.("random");
+    expect(propsOf(render(), Play3DPerformance).compare).toEqual(["tpe"]);
+    expect(propsOf(render(), RandomSettingsPanel)).toBeDefined();
+    expect(renderToStaticMarkup(render())).not.toContain("cmaes-constraint-notice");
+    for (const step of [1, 5, 2]) {
+      propsOf(render(), PlaybackControls).onMove(step);
+      await vi.runAllTimersAsync();
+      expect(propsOf(render(), Play3DPerformance).trials).toEqual(randomTwoParamTrials(42, "multimodal", constraint).slice(0, step));
+    }
+    propsOf(render(), Play3DPerformance).onFocusSampler?.("tpe");
+    expect(propsOf(render(), Play3DPerformance).compare).toEqual(["random"]);
+  });
+
   describe("2D cooperative seeking", () => {
     const play2D = () => renderStatefully(() => Play2D({ active: true, hidden: false, sharedSettings: null, visit: 0, navigation: 0 }));
     const snapshot = (render: ReturnType<typeof play2D>) => {
@@ -257,7 +291,7 @@ describe("Compare in Play", () => {
       return { step, targetStep, trials, currentSampler, compared: comparedTrials?.map(({ id, trials }) => ({ id, trials })) ?? [] };
     };
     // Reference histories built with single synchronous steps.
-    function stepped(target: number, compare: CompareSamplerId[] = ["random"]) {
+    function stepped(target: number, compare: SamplerId[] = ["random"]) {
       const render = play2D();
       propsOf(render(), ProgressComparison).onCompareChange?.(compare);
       for (let step = 1; step <= target; step++) propsOf(render(), PlaybackControls).onMove(step);
@@ -487,11 +521,11 @@ describe("Compare in Play", () => {
       expect(items.filter(({ kind }) => String(kind).startsWith("compare-"))).toHaveLength(0);
     };
     assertNoOverlays();
-    expect(performance().comparedTrials?.map(({ trials }) => trials.length)).toEqual([2, 2]);
+    expect(performance().comparedTrials?.map(({ trials }) => trials.length)).toEqual([2, 2, 2]);
     propsOf(render(), PlaybackControls).onMove(5);
     await vi.runAllTimersAsync();
     expect(propsOf(render(), PlaybackControls).step).toBe(5);
-    expect(performance().comparedTrials?.map(({ trials }) => trials.length)).toEqual([5, 5]);
+    expect(performance().comparedTrials?.map(({ trials }) => trials.length)).toEqual([5, 5, 5]);
     performance().onFocusSampler?.("cmaes");
     expect(performance().compare).toEqual(["tpe", "gp", "random"]);
     expect(propsOf(render(), PlaybackControls).step).toBe(5);
@@ -733,14 +767,14 @@ describe("Comparison inspection", () => {
     expect(html).not.toContain('comparison-inspect-line');
   });
 
-  it("offers described focus buttons only for compared model samplers", () => {
+  it("offers described focus buttons for every compared sampler", () => {
     const onFocusSampler = vi.fn();
     const trials = [{ id: 1, x: 0, y: 4 }];
     const tree = renderStatefully(() => ComparisonPanel({ trials, currentLabel: "TPE", randomTrials: trials, minimum: 1, comparedTrials: [{ id: "gp", trials }, { id: "cmaes", trials }], onFocusSampler }))();
     const plot = propsOf(tree, ProgressPlot);
     const render = renderStatefully(() => ProgressPlot(plot));
     const buttons = findElements(render(), ({ props }) => props.className === "comparison-focus-button");
-    expect(buttons).toHaveLength(2);
+    expect(buttons).toHaveLength(3);
     const html = renderToStaticMarkup(render());
     expect(html).toMatch(/aria-describedby="[^"]+-switch-hint"/);
     expect(html).toContain('Switch main view to this sampler');
@@ -748,10 +782,10 @@ describe("Comparison inspection", () => {
       expect(button.props).not.toHaveProperty("aria-label");
       button.props.onClick?.();
     }
-    expect(onFocusSampler.mock.calls.map(([id]) => id).sort()).toEqual(["cmaes", "gp"]);
+    expect(onFocusSampler.mock.calls.map(([id]) => id).sort()).toEqual(["cmaes", "gp", "random"]);
     const focusedGp = renderStatefully(() => ComparisonPanel({ trials, currentLabel: "GP", currentSampler: "gp", randomTrials: trials, minimum: 1, comparedTrials: [{ id: "tpe", trials }], onFocusSampler }))();
     const tpePlot = propsOf(focusedGp, ProgressPlot);
-    expect(renderToStaticMarkup(<ProgressPlot {...tpePlot} />).match(/class="comparison-focus-button"/g)).toHaveLength(1);
+    expect(renderToStaticMarkup(<ProgressPlot {...tpePlot} />).match(/class="comparison-focus-button"/g)).toHaveLength(2);
     const constrained = renderToStaticMarkup(<ProgressPlot title="Progress" definition="" tpe={[1]} random={[2]} third={{ label: "Filling off", values: [3] }} currentLabel="Filling on" />);
     expect(constrained).not.toContain('comparison-focus-button');
   });

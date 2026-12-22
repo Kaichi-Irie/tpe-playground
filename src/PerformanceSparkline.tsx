@@ -1,6 +1,6 @@
 import type { Trial } from "./oneParamProblem";
 import type { TwoParamTrial } from "./twoParamProblem";
-import { getCompareSampler, getSampler, type CompareSamplerId, type SamplerId } from "./samplers";
+import { getSampler, type SamplerId } from "./samplers";
 
 type AnyTrial = Trial | TwoParamTrial;
 interface Props {
@@ -12,10 +12,10 @@ interface Props {
 
 export function PerformanceSummary({ bestValue, compare, ...runs }: Props & {
   bestValue: string;
-  compare: readonly CompareSamplerId[];
+  compare: readonly SamplerId[];
 }) {
   const focus = getSampler(runs.sampler).label;
-  const others = compare.map((id) => getCompareSampler(id).label).join(", ");
+  const others = compare.map((id) => getSampler(id).label).join(", ");
   const title = others ? `Viewing ${focus} · Comparing with ${others}` : `Viewing ${focus}`;
   return <summary title={title}>
     <span className="performance-caption">Best f(x) <strong title={bestValue}>{bestValue}</strong></span>
@@ -35,9 +35,10 @@ export function PerformanceSparkline({ sampler, trials, comparedTrials, randomTr
       return best;
     });
   };
-  const runs = [
+  const runs: { id: SamplerId; values: (number | undefined)[] }[] = [
     ...comparedTrials.map((run) => ({ id: run.id, values: history(run.trials) })),
-    { id: "random", values: history(randomTrials) },
+    ...(randomTrials.length > 0 && sampler !== "random" && !comparedTrials.some(({ id }) => id === "random")
+      ? [{ id: "random" as const, values: history(randomTrials) }] : []),
     { id: sampler, values: history(trials) },
   ];
   const values = runs.flatMap((run) => run.values.filter((value): value is number => value !== undefined));
@@ -56,7 +57,7 @@ export function PerformanceSparkline({ sampler, trials, comparedTrials, randomTr
       });
       if (!path) return null;
       if (!path.includes(" H ")) path += " h 0.01";
-      return <path key={`${run.id}-${runIndex}`} d={path} fill="none" stroke={`var(--sampler-${run.id})`} strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeDasharray={run.id === "random" ? "3 2" : undefined} strokeLinecap="round" strokeLinejoin="round" />;
+      return <path key={`${run.id}-${runIndex}`} d={path} fill="none" stroke={`var(${getSampler(run.id).colorToken})`} strokeWidth="1.5" vectorEffect="non-scaling-stroke" strokeDasharray={getSampler(run.id).dashed && run.id !== sampler ? "3 2" : undefined} strokeLinecap="round" strokeLinejoin="round" />;
     })}
   </svg>;
 }

@@ -4,6 +4,7 @@ import Play3D, { Play3DConstraintSettings, buildPlay3DCandidateScene } from "./P
 import * as twoParam from "./twoParamTpe";
 import * as cmaEs from "./twoParamCmaEs";
 import * as gp from "./twoParamGp";
+import * as randomBaseline from "./randomBaseline";
 import { buildCmaEsBell, buildCmaEsScene } from "./play3dCmaEsScene";
 
 it("opens a default Play 3D visit paused after the startup trials with the first TPE proposal", () => {
@@ -11,6 +12,7 @@ it("opens a default Play 3D visit paused after the startup trials with the first
   expect(html).toContain('aria-label="Play 3D sampler"');
   expect(html).toContain('aria-pressed="true">TPE</button>');
   expect(html).toContain('aria-pressed="false">CMA-ES</button>');
+  expect(html).toContain('aria-pressed="false">Random</button>');
   expect(html).toContain('data-sampler="tpe" class="model-controls"');
   expect(html).toContain("Trial 10 / 200");
   expect(html).toContain('aria-label="Play 3D Trial progress"');
@@ -441,5 +443,50 @@ it("opens a constrained GP link with the objective visible and GP playback block
     expect(buildView).not.toHaveBeenCalled();
   } finally {
     buildView.mockRestore();
+  }
+});
+
+it.each(["3d", "top"] as const)("opens a Random shared search with objective-only layers in %s view", (initialViewMode) => {
+  const html = renderToStaticMarkup(<Play3D sharedSettings={new URLSearchParams("sampler=random&seed=11")} initialViewMode={initialViewMode} />);
+  expect(html).toContain('aria-pressed="true">Random</button>');
+  expect(html).toContain('aria-label="Play 3D Search seed">11</output>');
+  expect(html).toContain("Trial 0 / 200");
+  expect(html).toContain("Random · trial 1");
+  expect(html).toContain("Uniform draws over [−5, 5]².");
+  expect(html).toContain("Next evaluation ·");
+  expect(html).toContain('id="trial-seek-help-play-3d" class="sr-only">Seeking back discards later trials.</span>');
+  expect(html).toContain(`Interactive ${initialViewMode === "3d" ? "3D" : "top-down"} objective and Random view`);
+  if (initialViewMode === "3d") expect(html).toContain("Objective · 1");
+  expect(html).not.toContain("Objective / Density · 1");
+  const legend = html.match(/<div class="legend random-legend"[^>]*>(.*?)<\/div>/)?.[1] ?? "";
+  expect(legend.match(/aria-pressed="true"/g)).toHaveLength(2);
+  for (const label of ["Objective contours", "Observations"]) expect(legend).toContain(`aria-label="${label}"`);
+  expect(html).toContain("Random draws each trial uniformly over [−5, 5]²");
+  for (const label of ["Good KDE", "gp-legend", "GP view", "cmaes-legend", "CMA-ES view", "Try 10 trials", "Reset model defaults", "Optuna preset"]) expect(html).not.toContain(label);
+});
+
+it("plays constrained Random without TPE filling and marks infeasible observations", () => {
+  const playback = randomBaseline.moveTwoParamRandomPlayback(randomBaseline.emptyTwoParamRandomPlayback(), 10, 42, "multimodal", "disk");
+  expect(playback.trials.some((trial) => trial.violation > 0)).toBe(true);
+  // Server rendering cannot step playback, so initialize the component at trial 10.
+  const initialPlayback = vi.spyOn(randomBaseline, "emptyTwoParamRandomPlayback").mockReturnValueOnce(playback);
+  try {
+    const html = renderToStaticMarkup(<Play3D sharedSettings={new URLSearchParams("sampler=random&constraint=disk")} />);
+    expect(html).not.toContain("cmaes-constraint-notice");
+    expect(html).not.toMatch(/<button[^>]+aria-label="Next trial"[^>]+disabled=""/);
+    expect(html).toContain("Trial 10 / 200");
+    expect(html).toContain('<option value="disk" selected="">Small disk</option>');
+    expect(html).not.toContain("Infeasible filling");
+    expect(html).toContain("Constrained optimum");
+    expect(html).toContain('aria-label="Observations · ✕ infeasible"');
+    expect(html).toContain("✕ marks infeasible trials.");
+    const feasible = playback.trials.filter((trial) => trial.violation === 0).length;
+    expect(html).toContain(`Random · trial 11 · ${feasible} / 10 feasible`);
+    expect(html.match(/class="observation-target-play-3d"/g)).toHaveLength(10);
+    expect(html).toMatch(/aria-label="Trial \d+ · Infeasible · violation /);
+    expect(html).not.toMatch(/aria-label="Trial \d+ · (Good|Bad|Unclassified)/);
+    expect(html).not.toContain('id="constraint-hint-text-play-3d"');
+  } finally {
+    initialPlayback.mockRestore();
   }
 });

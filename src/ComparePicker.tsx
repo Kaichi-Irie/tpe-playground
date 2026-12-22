@@ -1,12 +1,12 @@
 import type { CSSProperties } from "react";
-import { comparePickerOptionsForPage, getCompareSampler, type CompareSamplerId, type SamplerId, type SamplerPage } from "./samplers";
+import { comparePickerOptionsForPage, getSampler, type SamplerId, type SamplerPage } from "./samplers";
 
 export function ComparePicker({ page, focus, selected, constrained = false, onChange }: {
   page: SamplerPage;
   focus: SamplerId;
-  selected: readonly CompareSamplerId[];
+  selected: readonly SamplerId[];
   constrained?: boolean;
-  onChange: (next: CompareSamplerId[]) => void;
+  onChange: (next: SamplerId[]) => void;
 }) {
   return <div className="compare-picker" role="group" aria-label="Samplers shown">
     <span className="compare-picker-label">Show</span>
@@ -26,7 +26,7 @@ export function ComparePicker({ page, focus, selected, constrained = false, onCh
   </div>;
 }
 
-function CompareSwatch({ id }: { id: CompareSamplerId }) {
-  const { colorToken, dashed } = getCompareSampler(id);
+function CompareSwatch({ id }: { id: SamplerId }) {
+  const { colorToken, dashed } = getSampler(id);
   return <i aria-hidden="true" className={dashed ? "compare-swatch is-dashed" : "compare-swatch"} style={{ "--compare-color": `var(${colorToken})` } as CSSProperties} />;
 }

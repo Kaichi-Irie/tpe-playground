@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import Play3D, { type Play3DSession } from "./Play3D";
 import { usePlay3DSearch, type Play3DSearchSnapshot } from "./usePlay3DSearch";
+import { emptyTwoParamRandomPlayback, moveTwoParamRandomPlayback } from "./randomBaseline";
 import { moveTwoParamGpPlayback } from "./twoParamGp";
 import { moveTwoParamCmaEsPlayback } from "./twoParamCmaEs";
 import { emptyTwoParamPlayback, moveTwoParamPlayback, proposeTwoParamTrial, twoParamSettings, type TwoParamPlayback } from "./twoParamTpe";
@@ -51,8 +52,16 @@ it("opens a default visit paused after the startup trials, matching sequential m
   expect(advanced.trials[10]).toMatchObject({ id: 11, x1: proposal.x1, x2: proposal.x2 });
   expect(advanced).toEqual(moveTwoParamPlayback(manual, 11, 42, "multivariate", searchSettings));
 
+  // The compared Random run opens on the same trial so the sparkline and Performance panel stay synchronized.
+  let manualRandom = emptyTwoParamRandomPlayback();
+  for (let next = 1; next <= 10; next++) manualRandom = moveTwoParamRandomPlayback(manualRandom, next, 42, "multimodal");
+  expect(initial.snapshot.randomPlayback.trials).toHaveLength(10);
+  expect(initial.snapshot.randomPlayback).toEqual(manualRandom);
+  expect(initial.comparedTrials).toEqual([{ id: "random", trials: manualRandom.trials }]);
+  expect(captureSearch(null).snapshot.randomPlayback.trials).toHaveLength(0);
+
   const manualAt10: Play3DSession = {
-    search: { ...captureSearch(null).snapshot, playback: manual },
+    search: { ...captureSearch(null).snapshot, playback: manual, randomPlayback: manualRandom },
     viewMode: "3d",
     visible: { objective: true, good: true, bad: true, observations: true, candidates: true, acquisition: false },
     gpVisible: { objective: true, mean: true, uncertainty: true, observations: true, acquisition: false },
@@ -144,9 +153,35 @@ it.each(["3d", "top"] as const)("restores the committed camera, Top pan and heig
   expect(shared).toContain('<option value="log" selected="">');
 });
 
+it("retains a Random run and its layer state when returning to Play 3D", () => {
+  const base = retainedSession();
+  const randomPlayback = moveTwoParamRandomPlayback(emptyTwoParamRandomPlayback(), 7, 7, "quadratic");
+  const retained: Play3DSession = {
+    ...base,
+    search: { ...base.search, sampler: "random", compare: ["tpe"], randomPlayback },
+    viewMode: "3d",
+    randomVisible: { objective: true, observations: false },
+  };
+  const restored = captureSearch(null, retained.search, true);
+  expect(restored.snapshot).toEqual(retained.search);
+  expect(restored.step).toBe(7);
+  expect(restored.activePlayback).toBe(randomPlayback);
+  expect(restored.comparedTrials).toEqual([{ id: "tpe", trials: base.search.playback.trials.slice(0, 7) }]);
+
+  const html = renderToStaticMarkup(<Play3D sessionRef={{ current: retained }} />);
+  expect(html).toContain(`aria-label="Trial 7 / ${twoParamSettings.count}"`);
+  expect(html).toContain('aria-pressed="true">Random</button>');
+  expect(html).toContain("Random · trial 8");
+  const legend = html.match(/<div class="legend random-legend"[^>]*>(.*?)<\/div>/)?.[1] ?? "";
+  expect(legend).toContain('class="layer objective" aria-pressed="true"');
+  expect(legend).toContain('class="layer observations" aria-pressed="false"');
+  expect(html).not.toContain('class="observation-target-play-3d');
+  expect(html).toContain("Viewing Random · Comparing with TPE");
+});
+
 it("preserves all comparison histories across visits, rewind, and a fresh shared run", () => {
-  const initial = captureSearch(new URLSearchParams("seed=17&compare=gp,cmaes")).snapshot;
-  expect(initial).toMatchObject({ sampler: "tpe", seed: 17, compare: ["gp", "cmaes"] });
+  const initial = captureSearch(new URLSearchParams("seed=17&compare=gp,cmaes,random")).snapshot;
+  expect(initial).toMatchObject({ sampler: "tpe", seed: 17, compare: ["gp", "cmaes", "random"] });
   const move = (state: Play3DSearchSnapshot, step: number): Play3DSearchSnapshot => ({
     ...state,
     playback: moveTwoParamPlayback(state.playback, step, state.seed, state.mode, {
@@ -154,6 +189,7 @@ it("preserves all comparison histories across visits, rewind, and a fresh shared
     }),
     gpPlayback: moveTwoParamGpPlayback(state.gpPlayback, step, state.seed, state.gpSettings, state.objectivePreset),
     cmaEsPlayback: moveTwoParamCmaEsPlayback(state.cmaEsPlayback, step, state.seed, state.cmaEsSettings, state.objectivePreset),
+    randomPlayback: moveTwoParamRandomPlayback(state.randomPlayback, step, state.seed, state.objectivePreset, state.constraintPreset),
   });
   let run = initial;
   for (let step = 1; step <= 11; step++) run = move(run, step);
@@ -162,7 +198,7 @@ it("preserves all comparison histories across visits, rewind, and a fresh shared
     const restored = captureSearch(null, run, true);
     expect(restored.step).toBe(11);
     expect(restored.snapshot).toEqual(run);
-    expect(restored.comparedTrials.map(({ id, trials }) => [id, trials.length])).toEqual([["gp", 11], ["cmaes", 11]]);
+    expect(restored.comparedTrials.map(({ id, trials }) => [id, trials.length])).toEqual([["gp", 11], ["cmaes", 11], ["random", 11]]);
     run = restored.snapshot;
   }
   const uninterrupted = move(run, 12);
@@ -172,15 +208,17 @@ it("preserves all comparison histories across visits, rewind, and a fresh shared
   expect(uninterrupted.playback.proposals[11].trace.config.gamma).toBe(0.2);
 
   // A share replaces the retained session before the hook is mounted.
-  const shared = captureSearch(new URLSearchParams("seed=99&compare=gp,cmaes"), null, false);
+  const shared = captureSearch(new URLSearchParams("seed=99&compare=gp,cmaes,random"), null, false);
   expect(shared.snapshot.seed).toBe(99);
   expect(shared.step).toBe(0);
   expect(shared.snapshot.playback.trials).toHaveLength(0);
   expect(shared.snapshot.gpPlayback.proposals).toHaveLength(0);
   expect(shared.snapshot.cmaEsPlayback.proposals).toHaveLength(0);
+  expect(shared.snapshot.randomPlayback.trials).toHaveLength(0);
   const reset = move(uninterrupted, 0);
   expect(captureSearch(null, captureSearch(null, reset, true).snapshot, true).snapshot).toEqual(reset);
   expect(reset.playback.trials).toHaveLength(0);
   expect(reset.gpPlayback.trials).toHaveLength(0);
   expect(reset.cmaEsPlayback.trials).toHaveLength(0);
+  expect(reset.randomPlayback.trials).toHaveLength(0);
 });

@@ -502,3 +502,23 @@ describe("share links after a mid-run setting change", () => {
     expect(replayed).toEqual(moveTwoParamPlayback(emptyTwoParamPlayback(), 50, seed, mode, config(latest)));
   });
 });
+
+it("round-trips random sampler links and comparison choices", () => {
+  const decode2 = (params: URLSearchParams | null) => readPlay2DSharedSearch(params, play2DDefaults, objectivePresets, trialLimit, 10);
+  for (const page of ["play-2d", "play-3d"] as const) {
+    const experiment = page === "play-2d" ? { page, sampler: "random", preset: "quadratic" } as const : { page, sampler: "random", preset: "quadratic", constraint: "disk" } as const;
+    const decode = page === "play-2d" ? decode2 : decodePlay3D;
+    for (const [compare, expected] of [[ ["tpe"], ["tpe"] ], [ [], [] ], [ ["gp"], page === "play-3d" ? [] : ["gp"] ], [ ["random"], [] ]] as const) {
+      const url = new URL(createShareUrl(pageUrl, { ...experiment, compare }, 7));
+      const params = readRoute(url.hash).share;
+      expect(decode(params)).toMatchObject({ sampler: "random", seed: 7, preset: "quadratic", compare: expected });
+      if (compare[0] === "tpe") expect(params?.has("compare")).toBe(false);
+      if (compare.length === 0) expect(params?.get("compare")).toBe("none");
+      if (page === "play-3d") expect(params?.get("constraint")).toBe("disk");
+    }
+  }
+  expect(decodePlay3D(new URLSearchParams("sampler=random&constraint=circle")).constraint).toBe("disk");
+  expect(decodePlay3D(new URLSearchParams("sampler=random&compare=gp")).compare).toEqual(["gp"]);
+  expect(decode2(null).compare).toEqual(["random"]);
+  expect(decodePlay3D(null).compare).toEqual(["random"]);
+});

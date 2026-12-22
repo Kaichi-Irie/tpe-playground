@@ -1,5 +1,5 @@
 import { PerformanceSummary } from "./PerformanceSparkline";
-import { randomTwoParamTrials } from "./randomBaseline";
+import { proposeTwoParamRandom } from "./randomBaseline";
 import { formatBest } from "./comparison";
 import { domainWidth, usePlay3DSearch, type Play3DSearchSnapshot } from "./usePlay3DSearch";
 import { Play3DPlot, type Play3DCamera } from "./Play3DPlot";
@@ -16,6 +16,7 @@ import { ModelSettingsPanel } from "./ModelSettingsPanel";
 import { GpSettingsPanel } from "./GpSettingsPanel";
 import { prepareTwoParamGpView, proposeTwoParamGp } from "./twoParamGp";
 import { CmaEsSettingsPanel } from "./CmaEsSettingsPanel";
+import { RandomSettingsPanel } from "./RandomSettingsPanel";
 import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -53,6 +54,11 @@ const gpLayers = ([
   { key: "observations", label: "Observations", short: "Points" },
   { key: "acquisition", label: "Acquisition", short: "Acq" },
 ] as const satisfies readonly PlotLayerItem[]).map((item) => ({ ...item, ariaLabel: item.label }));
+const randomLayers = ([
+  { key: "objective", label: "Objective contours", short: "f(x)" },
+  { key: "observations", label: "Observations", short: "Points" },
+] as const satisfies readonly PlotLayerItem[]).map((item) => ({ ...item, ariaLabel: item.label }));
+const defaultRandomVisible: Play3DSceneInput["randomVisible"] = { objective: true, observations: true };
 const constraintHintKey = "tpe-play-3d-constraint-hint-seen";
 const constrainedModelDefaults = { ...twoParamDefaultModelSettings, infeasibleFilling: true };
 
@@ -63,6 +69,7 @@ export interface Play3DSession {
   visible: Play3DSceneInput["visible"];
   gpVisible: Play3DSceneInput["gpVisible"];
   cmaEsVisible: Play3DSceneInput["cmaEsVisible"];
+  randomVisible?: Play3DSceneInput["randomVisible"];
   camera?: Play3DCamera;
 }
 
@@ -86,10 +93,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
     changeCompare, newSeed, editGpSettings, editCmaEsSettings, cancelSeek,
   } = search;
   const seekTarget = controls.targetStep;
-  const showRandom = !unsupported && compare.includes("random") && activePlayback.trials.length > 0;
-  const randomTrials = useMemo(() => showRandom ? randomTwoParamTrials(seed, objectivePreset, constraintPreset) : [],
-    [showRandom, seed, objectivePreset, constraintPreset]);
-  const isCmaEs = sampler === "cmaes", isGp = sampler === "gp";
+  const isCmaEs = sampler === "cmaes", isGp = sampler === "gp", isRandom = sampler === "random";
   const [constraintHint, setConstraintHint] = useState(false);
   const [constraintHintSeen, setConstraintHintSeen] = useState(() => {
     try { return globalThis.sessionStorage?.getItem(constraintHintKey) === "1"; } catch { return false; }
@@ -99,7 +103,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
   function changeConstraint(preset: TwoParamConstraintPreset) {
     search.changeConstraint(preset);
     if (preset === "none") setConstraintHint(false);
-    else if (samplerDef.supportsConstraints && !constraintHintSeen) {
+    else if (sampler === "tpe" && !constraintHintSeen) {
       setConstraintHintSeen(true);
       setConstraintHint(true);
       try { globalThis.sessionStorage?.setItem(constraintHintKey, "1"); } catch { /* The page still remembers the hint. */ }
@@ -161,16 +165,18 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
   }, [gpPreview, gpProposal, trials, objectivePreset]);
   const nextPoint = useMemo(() => {
     if (trials.length === twoParamSettings.count) return null;
+    if (isRandom) return proposeTwoParamRandom(trials.length, seed, constraintPreset);
     if (gpProposal) return gpProposal;
     if (!cmaEsModel) return proposal;
     const { x1, x2 } = cmaEsModel.fitted.propose(seed).selected;
     return { x1, x2 };
-  }, [trials, gpProposal, cmaEsModel, proposal, seed]);
+  }, [trials, isRandom, constraintPreset, gpProposal, cmaEsModel, proposal, seed]);
 
   const [gpVisible, setGpVisible] = useState(() => restore()?.gpVisible ?? { objective: true, mean: true, uncertainty: true, observations: true, acquisition: false });
   const [visible, setVisible] = useState<Record<Layer, boolean>>(() => restore()?.visible ?? { objective: true, good: true, bad: true, observations: true, candidates: true, acquisition: false });
   const [cmaEsVisible, setCmaEsVisible] = useState(() => restore()?.cmaEsVisible ?? { objective: true, ellipse: true, generation: true, meanPath: true, observations: true });
-  const guide = usePlayGuide({ page: "play-3d", step: search.tpeStep, startupTrials: settings.startupTrials, acquisitionVisible: visible.acquisition, seeking: seekTarget !== null }, !constraintHint && !isCmaEs && !isGp && !overlays.suppressGuide);
+  const [randomVisible, setRandomVisible] = useState(() => restore()?.randomVisible ?? defaultRandomVisible);
+  const guide = usePlayGuide({ page: "play-3d", step: search.tpeStep, startupTrials: settings.startupTrials, acquisitionVisible: visible.acquisition, seeking: seekTarget !== null }, !constraintHint && !isCmaEs && !isGp && !isRandom && !overlays.suppressGuide);
   useEffect(() => {
     if (!constraintHint || overlays.suppressGuide) return;
     function onEscape(event: KeyboardEvent) {
@@ -185,8 +191,8 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
   }, [constraintHint, guide.workspaceRef, overlays.suppressGuide]);
   const guideAcquisition = guide.active === "acquisition";
   const [viewMode, setViewMode] = useState(() => restore()?.viewMode ?? initialViewMode);
-  const session = useMemo((): Play3DSession => ({ search: search.snapshot, viewMode, visible, gpVisible, cmaEsVisible }),
-    [search.snapshot, viewMode, visible, gpVisible, cmaEsVisible]);
+  const session = useMemo((): Play3DSession => ({ search: search.snapshot, viewMode, visible, gpVisible, cmaEsVisible, randomVisible }),
+    [search.snapshot, viewMode, visible, gpVisible, cmaEsVisible, randomVisible]);
   // The camera changes on every drag frame; keep it in a ref so retaining it never re-renders Play 3D.
   const [initialCamera] = useState(() => restore()?.camera);
   const camera = useRef(initialCamera);
@@ -210,12 +216,12 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
       </div>
     </div>
     <Play3DConstraintSettings preset={constraintPreset} infeasibleFilling={settings.infeasibleFilling ?? true} onPresetChange={changeConstraint}
-      onFillingChange={!samplerDef.supportsConstraints ? undefined : (infeasibleFilling) => editSettings({ ...settings, infeasibleFilling })} />
+      onFillingChange={sampler === "tpe" ? (infeasibleFilling) => editSettings({ ...settings, infeasibleFilling }) : undefined} />
   </>;
   return <section className="visual-workspace play-3d" data-sampler={sampler} ref={guide.workspaceRef} onKeyDown={overlays.suppressGuide ? undefined : guide.onKeyDown} aria-labelledby="play-3d-heading">
     <div className="canvas-plot">
     <div className="canvas-controls">
-    <PlaybackControls {...controls} startupTrials={isCmaEs || unsupported ? undefined : isGp ? gpSettings.startupTrials : settings.startupTrials} guidePlay={guide.active === "playback"} guideDescribedBy={guide.textId} idSuffix="-play-3d" labelPrefix="Play 3D " describedBy="trial-seek-help-play-3d" />
+    <PlaybackControls {...controls} startupTrials={isCmaEs || isRandom || unsupported ? undefined : isGp ? gpSettings.startupTrials : settings.startupTrials} guidePlay={guide.active === "playback"} guideDescribedBy={guide.textId} idSuffix="-play-3d" labelPrefix="Play 3D " describedBy="trial-seek-help-play-3d" />
     <div className="sampler-controls">
       <div className="sampler-toggle" role="group" aria-label="Play 3D sampler">
         {samplersForPage("play-3d").map(({ id, label }) => <button key={id} type="button" aria-pressed={sampler === id} onClick={() => changeSampler(id)}>{label}</button>)}
@@ -228,6 +234,10 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
         onToggle={(key) => { setCmaEsVisible((current) => ({ ...current, [key]: !current[key] })); setInspection(""); }} />
       : isGp ? <PlotLegend ariaLabel="Play 3D plot layers" className="gp-legend" items={gpLayers} visible={gpVisible}
         onToggle={(key) => { setGpVisible((current) => ({ ...current, [key]: !current[key] })); setInspection(""); }} />
+      : isRandom ? <PlotLegend ariaLabel="Play 3D plot layers" className="random-legend" visible={randomVisible}
+        items={randomLayers.map((item) => item.key === "observations" && constrained
+          ? { ...item, label: "Observations · ✕ infeasible", ariaLabel: "Observations · ✕ infeasible" } : item)}
+        onToggle={(key) => { setRandomVisible((current) => ({ ...current, [key]: !current[key] })); setInspection(""); }} />
       : <PlotLegend ariaLabel="Play 3D plot layers" visible={visible}
         items={layers.map((item) => {
           if (item.key === "observations" && constrained) return { ...item, label: "Observations · ✕ infeasible" };
@@ -247,6 +257,10 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
         <p>The mean μ(x) predicts the objective. In 3D, it follows the same Linear or Log1p height scale as the objective, so the two surfaces can be compared directly.</p>
         <p>Uncertainty σ(x) forms craters near observations and rises in unexplored regions. In Top view, the same field acts as fog of war: stronger shading marks higher uncertainty.</p>
         <p>Acquisition peaks show where GP prefers to evaluate next. Purple points show observations and the hollow marker shows the next evaluation. During random startup, acquisition is a preview.</p>
+      </> : isRandom ? <>
+        <p>{isTop ? "Hover or tap the map to inspect coordinates and objective values. Zoom in to pan." : "Drag or use arrow keys to rotate. Hover the surface or focus an observation to read its values."} Use + / − to zoom.</p>
+        <p>Random draws each trial uniformly over [−5, 5]², ignoring earlier results. Gray points show observations and the hollow marker shows the next evaluation.</p>
+        <p>{constrained ? "The diamond marks the constrained optimum and the boundary outlines the feasible region. ✕ marks infeasible trials." : "The diamond marks the optimum (estimated for Multimodal)."}{isTop ? "" : " Heights follow the Linear or Log1p scale; hover shows original values."}</p>
       </> : isTop ? <>
         <p>Hover or tap the map to inspect coordinates and values. Use + / − to zoom, then drag or use arrow keys to pan.</p>
         <p>Lines trace equal values of the objective and visible fitted layers. Stronger shading marks higher values within each fitted layer. When Acquisition has positive values, it highlights regions where ℓ(x) &gt; g(x).</p>
@@ -271,8 +285,8 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
       onRotate={onRotate} rotateGuideId={showRotateGuide ? guide.textId : undefined}
       objectivePreset={objectivePreset} constraintPreset={constraintPreset} sampler={sampler}
       model={model} gpModel={gpModel} cmaEsModel={cmaEsModel} gpAcquisitionName={gpAcquisitionName}
-      proposal={proposal} nextPoint={nextPoint}
-      visible={visible} gpVisible={gpVisible} cmaEsVisible={cmaEsVisible} />
+      proposal={proposal} nextPoint={nextPoint} randomTrials={isRandom ? trials : undefined}
+      visible={visible} gpVisible={gpVisible} cmaEsVisible={cmaEsVisible} randomVisible={randomVisible} />
     {!overlays.suppressGuide && constraintHint && <LabHintBubble textId="constraint-hint-text-play-3d" message="✕ marks trials that break the constraint. TPE fills open spots in the Good group with the trials that break it least. Turn Infeasible filling off in Settings to compare." phase="meaning" placement="bottom" onDismiss={(keyboard) => {
       setConstraintHint(false);
       if (keyboard) guide.workspaceRef.current?.querySelector<HTMLElement>(".settings-toggle")?.focus();
@@ -291,6 +305,10 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
       seed={seed} onNewSeed={newSeed} trialLimit={twoParamSettings.count}
       status={unsupported ? "GP · constraints unsupported" : complete ? "Search complete"
         : step < gpSettings.startupTrials ? `Random start · ${step + 1} / ${gpSettings.startupTrials}` : `GP · trial ${step + 1}`}>{experimentSettings}</GpSettingsPanel>
+    : isRandom ? <RandomSettingsPanel {...overlays.tune} experiment={{ page: "play-3d", sampler: "random", preset: objectivePreset, constraint: constraintPreset, compare }}
+      seedLabel="Play 3D Search seed" seekHelpId="trial-seek-help-play-3d" seed={seed} onNewSeed={newSeed}
+      status={complete ? "Search complete" : `Random · trial ${step + 1}${constrained ? ` · ${feasibleCount}` : ""}`}
+      note={nextPoint ? `Next (x₁, x₂) = (${nextPoint.x1.toFixed(2)}, ${nextPoint.x2.toFixed(2)}) · Uniform draws over [−5, 5]².` : "Uniform draws over [−5, 5]²."}>{experimentSettings}</RandomSettingsPanel>
     : <ModelSettingsPanel {...overlays.tune} guideTuneTarget={guide.active === "gamma" || guide.active === "bandwidth"} guideTuneDescribedBy={guide.textId} experiment={{ page: "play-3d", preset: objectivePreset, mode, constraint: constraintPreset, settings, compare }} className="settings-play-3d" idSuffix="-play-3d" labelPrefix="Play 3D " defaultSettings={constrained ? constrainedModelDefaults : twoParamDefaultModelSettings} trialLimit={twoParamSettings.count} domainWidth={domainWidth} widths={goodWidths} disableEi={constrained} guide={guide.settingsGuide} onChange={editSettings} seed={seed} onNewSeed={newSeed}
       status={<div className="proposal">
         <span>{!proposal ? "Search complete" : noFeasibleGood ? `Uniform random · trial ${step + 1}` : proposal.method === "random" ? `Random start · ${step + 1} / ${settings.startupTrials}` : `TPE · trial ${step + 1}`}</span>
@@ -308,8 +326,8 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
         </div>
     </ModelSettingsPanel>}
     <details className="performance-monitor" {...overlays.performance}>
-      <PerformanceSummary bestValue={bestValue} sampler={sampler} compare={compare} trials={activePlayback.trials} comparedTrials={comparedTrials} randomTrials={randomTrials} />
-      {overlays.performanceOpen && <Play3DPerformance baseline={randomTrials} compare={compare} onCompareChange={changeCompare}
+      <PerformanceSummary bestValue={bestValue} sampler={sampler} compare={compare} trials={activePlayback.trials} comparedTrials={comparedTrials} />
+      {overlays.performanceOpen && <Play3DPerformance compare={compare} onCompareChange={changeCompare}
         onFocusSampler={changeSampler} onSeek={controls.onMove} comparedTrials={comparedTrials} trials={activePlayback.trials} proposals={activePlayback.proposals} seed={seed} objectivePreset={objectivePreset} constraintPreset={constraintPreset} mode={mode} settings={settings} sampler={sampler} cmaEsSettings={cmaEsSettings} gpSettings={gpSettings} />}
     </details>
   </section>;
