@@ -1,3 +1,4 @@
+import { ReplayRunsContext } from "./ShareSearchLink";
 import { PerformanceSummary } from "./PerformanceSparkline";
 import { randomOneParamTrials } from "./randomBaseline";
 import { formatBest, gpRunLabel } from "./comparison";
@@ -86,6 +87,10 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
   const showRandom = active && compare.includes("random") && trials.length > 0;
   const randomTrials = useMemo(() => showRandom ? randomOneParamTrials(seed, objectivePreset) : [],
     [showRandom, seed, objectivePreset]);
+  const replayRuns = useMemo(() => active && step > 0 ? [
+    { id: sampler, trials: trials }, ...comparedTrials,
+    ...(showRandom ? [{ id: "random" as const, trials: randomTrials.slice(0, step) }] : []),
+  ] : [], [active, step, sampler, trials, comparedTrials, showRandom, randomTrials]);
   const model = useMemo(() => buildOneParamView(tpeTrials, grid, priorWeight, tpeConfig),
     [tpeTrials, priorWeight, tpeConfig]);
   const proposal = useMemo(() => {
@@ -286,39 +291,41 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
         {seekTarget !== null && <div className="gp-seek-status" role="status">Moving to trial {seekTarget} <button type="button" onClick={cancelSeek}>Cancel</button></div>}
         {seekError && <div className="gp-seek-status" role="status">Could not finish moving to the requested trial.</div>}
       </section>
-      {isGp ? <GpSettingsPanel {...overlays.tune} key={active ? visit : "hidden"}
-        experiment={{ page: "play-2d", preset: objectivePreset, sampler: "gp", gpSettings, compare }}
-        seed={seed} onNewSeed={newSeed} trialLimit={trialLimit} onChange={editGp}
-        resolvedLengthScale={gpModel?.resolvedLengthScale ?? gpSettings.lengthScale}
-        status={<div className="proposal">
-          <h3>{!gpProposal ? "Search complete" : gpProposal.method === "random" ? `Random start · ${step + 1} / ${gpSettings.startupTrials}` : `GP · trial ${step + 1}`}</h3>
-          {gpProposal && <p><strong>Next x = {gpProposal.x.toFixed(3)}</strong>{nextPrediction && ` · μ = ${nextPrediction.mean.toFixed(3)} ± ${(2 * nextPrediction.std).toFixed(3)}`}</p>}
-        </div>}>
-        {objectivePicker}
-      </GpSettingsPanel> : <ModelSettingsPanel {...overlays.tune} guideTuneTarget={guide.active === "gamma" || guide.active === "bandwidth"} guideTuneDescribedBy={guide.textId} key={active ? visit : "hidden"}
-        experiment={{ page: "play-2d", preset: objectivePreset, settings, compare }}
-        defaultSettings={defaultSearch.settings} guide={guide.settingsGuide}
-        onChange={(next) => {
-          if (next.gamma !== gamma) guide.retire("gamma");
-          if (next.bandwidth !== bandwidth) guide.retire("bandwidth");
-          editTpe(next);
-        }}
-        seed={seed} onNewSeed={newSeed}
-        trialLimit={trialLimit} widths={[{ label: "x", values: goodWidths }]} domainWidth={domainWidth}
-        status={<>
-          <div className="proposal">
-            <h3>{!proposal ? "Search complete" : proposal.method === "random" ? `Random start · ${step + 1} / ${startupTrials}` : `TPE · trial ${step + 1}`}</h3>
-            <Help label="trial selection">
-              {!proposal ? `Search complete. All ${trialLimit} trials evaluated. Replay reruns the search from trial 0 with the current settings.` : proposal.method === "random"
-                ? `Initial random exploration · ${step + 1} / ${startupTrials}. ${startupTrials === trialLimit ? "Every trial in this search is random." : `Uniform random draw until TPE starts at trial ${startupTrials + 1}.`}`
-                : `TPE proposal · trial ${step + 1}. Drew ${candidates} candidate${candidates === 1 ? "" : "s"} from ℓ(x) and picked the largest ℓ(x)/g(x). ${showCandidateTicks ? "Gray ticks show candidates. " : ""}The dashed line marks the pick.`}
-            </Help>
-            {proposal && <p><strong>Next x = {proposal.x.toFixed(3)}</strong>{proposal.method === "tpe" && ` · log ℓ/g = ${Math.max(...proposal.candidates.map((candidate) => candidate.logRatio)).toFixed(3)}`}</p>}
-          </div>
-          <div className="stats"><span className="good-text"><strong>{model.good.length}</strong> good</span><span className="bad-text"><strong>{model.bad.length}</strong> bad</span></div>
-        </>}>
-        {objectivePicker}
-      </ModelSettingsPanel>}
+      <ReplayRunsContext.Provider value={replayRuns}>
+        {isGp ? <GpSettingsPanel {...overlays.tune} key={active ? visit : "hidden"}
+          experiment={{ page: "play-2d", preset: objectivePreset, sampler: "gp", gpSettings, compare }}
+          seed={seed} onNewSeed={newSeed} trialLimit={trialLimit} onChange={editGp}
+          resolvedLengthScale={gpModel?.resolvedLengthScale ?? gpSettings.lengthScale}
+          status={<div className="proposal">
+            <h3>{!gpProposal ? "Search complete" : gpProposal.method === "random" ? `Random start · ${step + 1} / ${gpSettings.startupTrials}` : `GP · trial ${step + 1}`}</h3>
+            {gpProposal && <p><strong>Next x = {gpProposal.x.toFixed(3)}</strong>{nextPrediction && ` · μ = ${nextPrediction.mean.toFixed(3)} ± ${(2 * nextPrediction.std).toFixed(3)}`}</p>}
+          </div>}>
+          {objectivePicker}
+        </GpSettingsPanel> : <ModelSettingsPanel {...overlays.tune} guideTuneTarget={guide.active === "gamma" || guide.active === "bandwidth"} guideTuneDescribedBy={guide.textId} key={active ? visit : "hidden"}
+          experiment={{ page: "play-2d", preset: objectivePreset, settings, compare }}
+          defaultSettings={defaultSearch.settings} guide={guide.settingsGuide}
+          onChange={(next) => {
+            if (next.gamma !== gamma) guide.retire("gamma");
+            if (next.bandwidth !== bandwidth) guide.retire("bandwidth");
+            editTpe(next);
+          }}
+          seed={seed} onNewSeed={newSeed}
+          trialLimit={trialLimit} widths={[{ label: "x", values: goodWidths }]} domainWidth={domainWidth}
+          status={<>
+            <div className="proposal">
+              <h3>{!proposal ? "Search complete" : proposal.method === "random" ? `Random start · ${step + 1} / ${startupTrials}` : `TPE · trial ${step + 1}`}</h3>
+              <Help label="trial selection">
+                {!proposal ? `Search complete. All ${trialLimit} trials evaluated. Replay reruns the search from trial 0 with the current settings.` : proposal.method === "random"
+                  ? `Initial random exploration · ${step + 1} / ${startupTrials}. ${startupTrials === trialLimit ? "Every trial in this search is random." : `Uniform random draw until TPE starts at trial ${startupTrials + 1}.`}`
+                  : `TPE proposal · trial ${step + 1}. Drew ${candidates} candidate${candidates === 1 ? "" : "s"} from ℓ(x) and picked the largest ℓ(x)/g(x). ${showCandidateTicks ? "Gray ticks show candidates. " : ""}The dashed line marks the pick.`}
+              </Help>
+              {proposal && <p><strong>Next x = {proposal.x.toFixed(3)}</strong>{proposal.method === "tpe" && ` · log ℓ/g = ${Math.max(...proposal.candidates.map((candidate) => candidate.logRatio)).toFixed(3)}`}</p>}
+            </div>
+            <div className="stats"><span className="good-text"><strong>{model.good.length}</strong> good</span><span className="bad-text"><strong>{model.bad.length}</strong> bad</span></div>
+          </>}>
+          {objectivePicker}
+        </ModelSettingsPanel>}
+      </ReplayRunsContext.Provider>
       <details className="performance-monitor" {...overlays.performance}>
         <PerformanceSummary bestValue={bestValue} sampler={sampler} compare={compare} trials={active ? trials : []} comparedTrials={comparedTrials} randomTrials={randomTrials} />
         <ProgressComparison baseline={randomTrials} trials={trials} proposals={isGp ? undefined : proposals} randomOnly={activeStartupTrials >= trialLimit} seed={seed}

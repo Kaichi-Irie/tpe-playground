@@ -127,7 +127,7 @@ Run `npm run check`, then `npm run preview`. Use a foreground tab under
    trial 12, paused, with no pending seek. In Play 3D, also check that the
    sampler, comparison, layer toggles, rotated and zoomed 3D camera, Log1p
    or Linear height, and a zoomed and panned Top view survive, and that opening
-   a share link (even the same one twice) starts at trial zero.
+   a settings link (even the same one twice) starts at trial zero.
 3. In Play 3D with CMA-ES, seek to 200. Change the population size, then
    cancel. The controls and history should return to the committed values.
    Set the population to 12, 10 and 8 in quick succession. The final run

@@ -11,7 +11,10 @@ Explore how black-box optimizers choose their next point. Play 3D opens with two
 - [Follow one decision in Lab](https://kaichi-irie.github.io/tpe-playground/#lab). See how the Tree-structured Parzen Estimator (TPE) splits observations and uses two densities to propose a point.
 - [Explore one input in Play 2D](https://kaichi-irie.github.io/tpe-playground/#play-2d). Compare TPE and GP with random search.
 
-A settings link opens the objective, seed, primary sampler settings, comparison selection and any constraint at trial zero. Links made with v1.0.0 or later keep working in future versions.
+## Share a search
+
+- **Settings → Copy settings** opens the objective, seed, primary sampler settings, comparison selection and any constraint at trial zero. Settings links made with v1.0.0 or later keep working in future versions.
+- **Settings → Copy replay** records the evaluated points for the active sampler and selected comparisons. Scrub or replay the run without discarding later observations. The link contains the coordinates, so share the full URL. A 200-trial, four-sampler replay can exceed 17,000 characters and some messaging apps may truncate it.
 
 ## Future work
 

@@ -1,50 +1,53 @@
-import { useEffect, useId, useState } from "react";
+import { createContext, useContext, useEffect, useId, useState } from "react";
 import { createShareUrl, type ShareExperiment } from "./shareSearch";
+import { createReplayUrl, type ReplayRun } from "./replay";
 
-type Props = {
-  experiment: ShareExperiment;
-  seed: number;
-};
+export const ReplayRunsContext = createContext<readonly ReplayRun[]>([]);
 
-const description = "Opens this search with the current settings at trial 0.";
+type Props = { experiment: ShareExperiment; seed: number };
+type Result = { settingsUrl: string; runs: readonly ReplayRun[]; url: string; copied: boolean; kind: "settings" | "replay" };
 
 export function ShareSearchLink({ experiment, seed }: Props) {
+  const runs = useContext(ReplayRunsContext);
   const descriptionId = useId();
-  const [result, setResult] = useState<{ url: string; copied: boolean } | null>(null);
+  const [saved, setResult] = useState<Result | null>(null);
   const [copying, setCopying] = useState(false);
-  const currentResult = result && result.url === createShareUrl(window.location.href, experiment, seed) ? result : null;
-  const copied = currentResult?.copied === true;
-  const needsFallback = currentResult?.copied === false;
+  const [unavailable, setUnavailable] = useState(false);
 
+  const result = saved && saved.settingsUrl === createShareUrl(window.location.href, experiment, seed)
+    && (saved.kind === "settings" || saved.runs === runs) ? saved : null;
+  useEffect(() => { setUnavailable(false); }, [runs]);
   useEffect(() => {
-    if (!result?.copied) return;
+    if (!result?.copied || result.kind === "replay") return;
     const timeout = window.setTimeout(() => setResult(null), 2000);
     return () => window.clearTimeout(timeout);
   }, [result]);
 
-  async function copy() {
-    const url = createShareUrl(window.location.href, experiment, seed);
+  async function copy(kind: Result["kind"]) {
+    const settingsUrl = createShareUrl(window.location.href, experiment, seed);
+    const url = kind === "settings" ? settingsUrl : createReplayUrl(settingsUrl, runs);
     setResult(null);
+    setUnavailable(!url);
+    if (!url) return;
     setCopying(true);
     try {
       await navigator.clipboard.writeText(url);
-      setResult({ url, copied: true });
+      setResult({ settingsUrl, runs, url, copied: true, kind });
     } catch {
-      setResult({ url, copied: false });
+      setResult({ settingsUrl, runs, url, copied: false, kind });
     } finally {
       setCopying(false);
     }
   }
 
-  return <>
-    <span id={descriptionId} className="sr-only">{description}</span>
-    <span role="status" className={needsFallback ? "share-search-status" : "sr-only"}>{copied ? "Link copied. It opens this search with the current settings at trial 0." : needsFallback ? "Copy the link below." : ""}</span>
-    {needsFallback && <input className="share-search-url" aria-label="Share link" type="text" readOnly value={currentResult.url} onFocus={(event) => event.currentTarget.select()} />}
-    <button className="share-search-button" type="button" aria-describedby={descriptionId} title={description} disabled={copying} onClick={copy}>
-      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        {copied ? <path d="m5 12 4 4L19 6" /> : <path d="M8 9H5v12h14V9h-3M12 15V3m-4 4 4-4 4 4" />}
-      </svg>
-      {copied ? "Copied" : <>Share<span className="share-search-link-word"> link</span></>}
-    </button>
-  </>;
+  return <section className="share-links" aria-label="Share links" aria-describedby={descriptionId}>
+    <p id={descriptionId}>Settings start at trial zero. Replay lets you inspect completed trials and selected comparisons.</p>
+    <div className="share-links-actions">
+      <button className="share-search-button" type="button" disabled={copying} onClick={() => copy("settings")}>Copy settings</button>
+      <button className="share-search-button" type="button" disabled={copying || runs.length === 0} onClick={() => copy("replay")}>Copy replay</button>
+    </div>
+    <span role="status" className="share-search-status">{unavailable ? "Replay is unavailable for these trials." : result?.copied ? `${result.kind === "settings" ? "Settings" : "Replay"} link copied.` : result ? "Copy the link below." : ""}</span>
+    {result?.kind === "replay" && <a href={result.url} target="_blank" rel="noopener noreferrer">View recorded trials in a new tab</a>}
+    {result && !result.copied && <input className="share-search-url" aria-label={`${result.kind === "settings" ? "Settings" : "Replay"} link`} type="text" readOnly value={result.url} onFocus={(event) => event.currentTarget.select()} />}
+  </section>;
 }
