@@ -1,3 +1,4 @@
+import { formatBest } from "./comparison";
 import { domainWidth, usePlay3DSearch } from "./usePlay3DSearch";
 import { Play3DPlot } from "./Play3DPlot";
 import type { TwoParamConstraintPreset } from "./twoParamConstraints";
@@ -165,7 +166,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
   const cmaEsSnapshot = cmaEsModel?.snapshot;
   const feasibleTrials = constrained ? activePlayback.trials.filter((trial) => trial.violation === 0) : activePlayback.trials;
   const feasibleCount = `${feasibleTrials.length} / ${step} feasible`;
-  const bestValue = feasibleTrials.length ? Math.min(...feasibleTrials.map((trial) => trial.value)).toFixed(3) : "—";
+  const bestValue = feasibleTrials.length ? formatBest(Math.min(...feasibleTrials.map((trial) => trial.value))) : "—";
   const noFeasibleGood = proposal?.trace.method === "random" && proposal.trace.reason === "no-feasible-good";
   const cmaEsStatus = unsupported ? `${samplerDef.label} · constraints unsupported` : complete ? "Search complete"
     : cmaEsSnapshot ? `CMA-ES · gen ${cmaEsSnapshot.generation} (${cmaEsSnapshot.generationProgress}/${cmaEsSettings.populationSize}) · trial ${step + 1}` : "";

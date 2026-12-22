@@ -1,3 +1,4 @@
+import { formatBest, gpRunLabel } from "./comparison";
 import { usePlotSize } from "./usePlotSize";
 import { PlaybackControls } from "./PlaybackControls";
 import { PlotLegend, type PlotLayerItem } from "./PlotLegend";
@@ -64,7 +65,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
     bottom: H - (shortChart ? 36 : 48) * typeScale,
   };
   const {
-    search, isGp, trials, tpeTrials, tpeConfig, comparedTrials, tpeProposals: proposals, gpModel, gpProposal,
+    search, isGp, trials, tpeTrials, tpeConfig, comparedTrials, tpeProposals: proposals, gpProposals, gpModel, gpProposal,
     controls, seekError, selected, hoverX, select, hover,
     cancelSeek, changeCompare, changeSampler, focusSampler, editTpe, editGp, changeObjective, newSeed,
   } = usePlay2DSearch({ active, sharedSettings, navigation, defaultSearch, grid });
@@ -93,7 +94,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
   const nextX = isGp ? gpProposal?.x : proposal?.x;
   const nextPrediction = gpProposal?.trace.method === "gp" ? gpProposal.trace.prediction : gpProposal && gpModel?.evaluate?.(gpProposal.x);
   const showCandidateTicks = !compactChart && (proposal?.candidates.length ?? 0) > 0;
-  const bestValue = trials.length ? Math.min(...trials.map((trial) => trial.y)).toFixed(3) : "—";
+  const bestValue = trials.length ? formatBest(Math.min(...trials.map((trial) => trial.y))) : "—";
 
   const gpChart = useMemo(() => {
     if (!gpModel) return null;
@@ -317,7 +318,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
       <details className="performance-monitor" {...overlays.performance}>
         <summary><span className="performance-caption">Best f(x) <strong title={bestValue}>{bestValue}</strong></span><span>Performance{hasExtraCompare && ` · vs ${compare.length}`} <span aria-hidden="true">⌄</span></span></summary>
         <ProgressComparison trials={trials} proposals={isGp ? undefined : proposals} randomOnly={activeStartupTrials >= trialLimit} seed={seed}
-          objectivePreset={objectivePreset} compare={compare} onCompareChange={changeCompare} onFocusSampler={focusSampler} onSeek={controls.onMove} active={overlays.performanceOpen} comparedTrials={comparedTrials} currentSampler={sampler} currentLabel={isGp ? (gpSettings.startupTrials >= trialLimit ? "Random only" : "GP") : undefined} />
+          objectivePreset={objectivePreset} compare={compare} onCompareChange={changeCompare} onFocusSampler={focusSampler} onSeek={controls.onMove} active={overlays.performanceOpen} comparedTrials={comparedTrials} currentSampler={sampler} currentLabel={isGp ? gpRunLabel(gpProposals, gpSettings.startupTrials >= trialLimit) : undefined} />
       </details>
     </div>
   );
