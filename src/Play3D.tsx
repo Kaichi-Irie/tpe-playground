@@ -1,6 +1,7 @@
 import { formatBest } from "./comparison";
-import { domainWidth, usePlay3DSearch } from "./usePlay3DSearch";
-import { Play3DPlot } from "./Play3DPlot";
+import { domainWidth, usePlay3DSearch, type Play3DSearchSnapshot } from "./usePlay3DSearch";
+import { Play3DPlot, type Play3DCamera } from "./Play3DPlot";
+import type { Play3DSceneInput } from "./usePlay3DScene";
 import type { TwoParamConstraintPreset } from "./twoParamConstraints";
 import { measurePlay3D } from "./play3dProfiling";
 import type { Play3DViewMode } from "./play3dTopView";
@@ -15,7 +16,7 @@ import { prepareTwoParamGpView, proposeTwoParamGp } from "./twoParamGp";
 import { CmaEsSettingsPanel } from "./CmaEsSettingsPanel";
 import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { buildTwoParamView, twoParamDefaultModelSettings, getTwoParamObjective, twoParamObjectivePresets, proposeTwoParamTrial, twoParamProposalFromTrace, twoParamSettings, type DensityMode, type TwoParamObjectivePreset, type TwoParamModelSettings } from "./twoParamTpe";
 import { getSampler, samplersForPage } from "./samplers";
 import { buildTwoParamCmaEsView, type TwoParamSampler } from "./twoParamCmaEs";
@@ -53,9 +54,28 @@ const gpLayers = ([
 const constraintHintKey = "tpe-play-3d-constraint-hint-seen";
 const constrainedModelDefaults = { ...twoParamDefaultModelSettings, infeasibleFilling: true };
 
-export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }: { sharedSettings?: URLSearchParams | null; initialViewMode?: Play3DViewMode } = {}) {
+// Compact committed state that the App keeps while Play 3D is unmounted.
+export interface Play3DSession {
+  search: Play3DSearchSnapshot;
+  viewMode: Play3DViewMode;
+  visible: Play3DSceneInput["visible"];
+  gpVisible: Play3DSceneInput["gpVisible"];
+  cmaEsVisible: Play3DSceneInput["cmaEsVisible"];
+  camera?: Play3DCamera;
+}
+
+type Play3DProps = {
+  sharedSettings?: URLSearchParams | null;
+  initialViewMode?: Play3DViewMode;
+  /** Restores a previous visit; ignored for share links, which always start fresh at trial 0. */
+  retained?: Play3DSession | null;
+  onRetain?: (session: Play3DSession) => void;
+};
+
+export default function Play3D({ sharedSettings = null, initialViewMode = "3d", retained = null, onRetain }: Play3DProps = {}) {
+  const restored = sharedSettings ? null : retained;
   const [inspection, setInspection] = useState("");
-  const search = usePlay3DSearch(sharedSettings, setInspection);
+  const search = usePlay3DSearch(sharedSettings, setInspection, restored?.search);
   const {
     sampler, compare, mode, seed, objectivePreset, constraintPreset, settings, searchSettings, gpSettings, cmaEsSettings, cmaEsDraft,
     activePlayback, step, complete, unsupported, comparedTrials, controls,
@@ -141,9 +161,9 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
     return { x1, x2 };
   }, [trials, gpProposal, cmaEsModel, proposal, seed]);
 
-  const [gpVisible, setGpVisible] = useState({ objective: true, mean: true, uncertainty: true, observations: true, acquisition: false });
-  const [visible, setVisible] = useState<Record<Layer, boolean>>({ objective: true, good: true, bad: true, observations: true, candidates: true, acquisition: false });
-  const [cmaEsVisible, setCmaEsVisible] = useState({ objective: true, ellipse: true, generation: true, meanPath: true, observations: true });
+  const [gpVisible, setGpVisible] = useState(() => restored?.gpVisible ?? { objective: true, mean: true, uncertainty: true, observations: true, acquisition: false });
+  const [visible, setVisible] = useState<Record<Layer, boolean>>(() => restored?.visible ?? { objective: true, good: true, bad: true, observations: true, candidates: true, acquisition: false });
+  const [cmaEsVisible, setCmaEsVisible] = useState(() => restored?.cmaEsVisible ?? { objective: true, ellipse: true, generation: true, meanPath: true, observations: true });
   const guide = usePlayGuide({ page: "play-3d", step: search.tpeStep, startupTrials: settings.startupTrials, acquisitionVisible: visible.acquisition, seeking: seekTarget !== null }, !constraintHint && !isCmaEs && !isGp && !overlays.suppressGuide);
   useEffect(() => {
     if (!constraintHint || overlays.suppressGuide) return;
@@ -160,7 +180,21 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
   const { retire } = guide;
   const onRotate = useCallback(() => retire("rotate"), [retire]);
   const guideAcquisition = guide.active === "acquisition";
-  const [viewMode, setViewMode] = useState(initialViewMode);
+  const [viewMode, setViewMode] = useState(restored?.viewMode ?? initialViewMode);
+  const session = useMemo((): Play3DSession => ({ search: search.snapshot, viewMode, visible, gpVisible, cmaEsVisible }),
+    [search.snapshot, viewMode, visible, gpVisible, cmaEsVisible]);
+  // The camera changes on every drag frame; keep it in a ref so retaining it never re-renders Play 3D.
+  const [initialCamera] = useState(restored?.camera);
+  const camera = useRef(initialCamera);
+  const retainedSession = useRef(session);
+  useEffect(() => {
+    retainedSession.current = session;
+    onRetain?.({ ...session, camera: camera.current });
+  }, [onRetain, session]);
+  const retainCamera = useCallback((next: Play3DCamera) => {
+    camera.current = next;
+    onRetain?.({ ...retainedSession.current, camera: next });
+  }, [onRetain]);
   const isTop = viewMode === "top";
   const showRotateGuide = !isTop && guide.active === "rotate";
   const cmaEsSnapshot = cmaEsModel?.snapshot;
@@ -234,6 +268,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d" }
     </div>}
     <div className="scene-stage">
     <Play3DPlot viewMode={viewMode} setViewMode={setViewMode} setInspection={setInspection}
+      initialCamera={initialCamera} onCameraChange={retainCamera}
       onRotate={onRotate} rotateGuideId={showRotateGuide ? guide.textId : undefined}
       objectivePreset={objectivePreset} constraintPreset={constraintPreset} sampler={sampler}
       model={model} gpModel={gpModel} cmaEsModel={cmaEsModel} gpAcquisitionName={gpAcquisitionName}

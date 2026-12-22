@@ -2,9 +2,9 @@ import { TopBar } from "./TopBar";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ChunkLoadComplete } from "./chunkReload";
 import Play2D from "./Play2D";
-import Play3D from "./Play3D";
+import Play3D, { type Play3DSession } from "./Play3D";
 import { playPageHrefs, readRoute, type Route } from "./shareSearch";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useState, type MouseEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 
 const StepExplanation = lazy(() => import("./StepExplanation"));
 
@@ -20,17 +20,22 @@ function initialTheme(): boolean {
 export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
   const [route, setRoute] = useState(() => {
     const start = initialRoute ?? readRoute(typeof window === "undefined" ? "" : window.location.hash);
-    return { ...start, visit: 0, navigation: 0, visited2D: start.page === "play-2d" };
+    return { ...start, visit: 0, navigation: 0, visited2D: start.page === "play-2d", retained: null as Play3DSession | null };
   });
   const { page } = route;
   // Keep the Lab mounted after the first visit so its stage, progress, and settings survive tab switches.
   const [labVisited, setLabVisited] = useState(page === "lab");
   useEffect(() => { if (page === "lab") setLabVisited(true); }, [page]);
+  // Play 3D unmounts when hidden so no search work keeps running; its committed run and view return on the next visit.
+  const play3DSession = useRef<Play3DSession | null>(null);
+  const retainPlay3D = useCallback((session: Play3DSession) => { play3DSession.current = session; }, []);
   const [algorithmContainer, setAlgorithmContainer] = useState<HTMLDivElement | null>(null);
   const syncRoute = useCallback(() => {
     const next = readRoute(window.location.hash);
+    const retained = next.page === "play-3d" && !next.share ? play3DSession.current : null;
     setRoute((current) => ({
       ...next,
+      retained,
       visited2D: current.visited2D || next.page === "play-2d",
       visit: current.page === next.page && !next.share ? current.visit : current.visit + 1,
       // Play 2D also pauses on hash changes that keep the same page and visit.
@@ -63,10 +68,10 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
         setDark(next);
         try { localStorage.setItem("tpe-theme", next ? "dark" : "light"); } catch { /* Theme still works without storage. */ }
       }} actionSlot={<div className="lab-header-actions" ref={setAlgorithmContainer} />} />
-      <ErrorBoundary routeKey={`${page}:${route.visit}`} onError={() => setLabVisited(false)}>
+      <ErrorBoundary routeKey={`${page}:${route.visit}`} onError={() => { setLabVisited(false); play3DSession.current = null; }}>
       {(labVisited || page === "lab") && <div hidden={page !== "lab"} className="lab-page"><Suspense fallback={<p>Loading explanation…</p>}><StepExplanation visible={page === "lab"} initialStage={route.page === "lab" ? route.labStage : undefined} stageNavigation={route.navigation} algorithmContainer={page === "lab" ? algorithmContainer : null} />{page === "lab" && <ChunkLoadComplete />}</Suspense></div>}
       <div hidden={page === "about" || page === "lab"} className="play-page">
-      {page === "play-3d" && <Play3D key={route.visit} sharedSettings={route.share} />}
+      {page === "play-3d" && <Play3D key={route.visit} sharedSettings={route.share} retained={route.retained} onRetain={retainPlay3D} />}
       {route.visited2D && <Play2D active={page === "play-2d"} hidden={page !== "play-2d"} sharedSettings={page === "play-2d" ? route.share : null}
         visit={route.visit} navigation={route.navigation} />}
       </div>
