@@ -18,7 +18,7 @@ it("opens a direct 3D link without suspending or initializing the hidden 2D work
 });
 
 it.each(["play-2d", "play-3d", "lab"] as const)("includes the source link in the %s page picker", (page) => {
-  const html = renderToStaticMarkup(<TopBar page={page} dark={false} onPlay2D={() => {}} onThemeChange={() => {}} actionSlot={null} />);
+  const html = renderToStaticMarkup(<TopBar page={page} dark={false} onThemeChange={() => {}} actionSlot={null} />);
   expect(html).toMatch(/id="page-picker-menu"[^>]*><nav[^>]*>.*<\/nav><a class="source-link" href="https:\/\/github\.com\/Kaichi-Irie\/tpe-playground"/);
 });
 
@@ -28,7 +28,7 @@ it("suppresses the Play 2D coachmark while an overlay is open", () => {
     ...useOverlays(), suppressGuide: true,
   }));
   try {
-    const html = renderToStaticMarkup(<App />);
+    const html = renderToStaticMarkup(<App initialRoute={{ page: "play-2d", share: null }} />);
     expect(html).not.toContain("play-guide-text-play-2d");
     expect(html).not.toContain("data-guide-target");
   } finally {
@@ -49,12 +49,12 @@ it("keeps a single Play overlay open even when native details reports its close 
 });
 
 it("renders the density explorer with playback controls and an empty initial history", () => {
-  const html = renderToStaticMarkup(<App />);
+  const html = renderToStaticMarkup(<App initialRoute={{ page: "play-2d", share: null }} />);
   expect(html).toContain("About TPE Playground");
   expect(html).toContain('href="#lab"');
-  expect(html).toContain(`href="${import.meta.env.BASE_URL}" aria-current="page">Play 2D`);
-  expect(html).toContain(`href="${import.meta.env.BASE_URL}" aria-label="TPE Playground"`);
-  expect(html).toContain('href="#play-3d">Play 3D');
+  expect(html).toContain('href="#play-2d" aria-current="page">Play 2D<span class="page-inputs">1 input</span>');
+  expect(html).toContain(`href="#play-3d" aria-label="TPE Playground"`);
+  expect(html).toContain('href="#play-3d">Play 3D<span class="page-inputs">2 inputs</span>');
   expect(html).toMatch(/<header\b[^>]*>.*<a class="source-link" href="https:\/\/github\.com\/Kaichi-Irie\/tpe-playground" target="_blank" rel="noopener" aria-label="View source code on GitHub \(opens in a new tab\)"[^>]*><svg\b[^>]*aria-hidden="true"[^>]*><path\b[^>]*><\/path><\/svg><\/a>/);
   expect(html).not.toContain('href="#explain"');
   expect(html).toContain("Minimize f(x)");
@@ -101,7 +101,7 @@ it("renders the density explorer with playback controls and an empty initial his
 });
 
 it("defers the comparison chart until Performance opens", () => {
-  const html = renderToStaticMarkup(<App />);
+  const html = renderToStaticMarkup(<App initialRoute={{ page: "play-2d", share: null }} />);
   expect(html).toContain("Performance");
   expect(html).not.toContain("comparison-scoreboard");
   expect(html).not.toContain("Comparison metric");
@@ -115,7 +115,7 @@ it("renders the About guide with four headings, algorithm rows, and reading link
 
   expect(article).toMatch(/^<article\b[^>]* aria-label="About"><figure class="tpe-mascot">/);
   expect(article).toContain('<a href="#lab">Lab</a>');
-  expect(article).toContain(`<a href="${import.meta.env.BASE_URL}">Play 2D</a>`);
+  expect(article).toContain('<a href="#play-2d">Play 2D</a>');
   expect(article).toContain('<a href="#play-3d">Play 3D</a>');
   expect(article).toContain("<strong>joint</strong>");
   expect(article).toContain("<strong>Settings → Share link</strong>");
@@ -160,7 +160,7 @@ it("describes Replay at the end of a search", () => {
   const completed = playback.movePlayback(playback.emptyPlayback(), trialLimit, 0, 1, { ...defaults, startupTrials: trialLimit });
   const initialPlayback = vi.spyOn(playback, "emptyPlayback").mockReturnValueOnce(completed);
   try {
-    const html = renderToStaticMarkup(<App />);
+    const html = renderToStaticMarkup(<App initialRoute={{ page: "play-2d", share: null }} />);
     expect(html).toContain("Replay reruns the search from trial 0 with the current settings.");
   } finally {
     initialPlayback.mockRestore();
@@ -213,4 +213,17 @@ it("shows the GP posterior after stepping and uses live exploration for the next
   } finally {
     initialPlayback.mockRestore();
   }
+});
+
+it("opens the two-input playground at trial zero with a shortcut to the first TPE proposal", () => {
+  const html = renderToStaticMarkup(<App />);
+  expect(html).toContain('href="#play-3d" aria-current="page">Play 3D<span class="page-inputs">2 inputs</span>');
+  expect(html).toContain('aria-label="Trial 0 / 200"');
+  expect(html).toContain("Try 10 trials");
+  expect(html).not.toContain("visual-workspace play-2d");
+});
+
+it.each(["sampler=cmaes", "sampler=gp&constraint=disk", "startupTrials=200"])("omits the shortcut for %s", (params) => {
+  const html = renderToStaticMarkup(<App initialRoute={{ page: "play-3d", share: new URLSearchParams(params) }} />);
+  expect(html).not.toContain("startup-shortcut");
 });
