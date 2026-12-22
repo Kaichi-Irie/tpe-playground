@@ -85,23 +85,28 @@ export interface TwoParamAxisCandidates {
   selectedX1Index: number;
   selectedX2Index: number;
 }
-export interface TwoParamProposal {
+export interface TwoParamHistoryProposal {
   method: "random" | "tpe";
   x1: number;
   x2: number;
+  trace: ProposalTrace;
+}
+export interface TwoParamProposal extends TwoParamHistoryProposal {
   candidates: TwoParamCandidate[];
   selectedCandidateIndex: number | null;
   axisCandidates: TwoParamAxisCandidates | null;
-  trace: ProposalTrace;
 }
-export interface TwoParamPlayback { trials: TwoParamTrial[]; proposals: TwoParamProposal[] }
+export interface TwoParamPlayback { trials: TwoParamTrial[]; proposals: TwoParamHistoryProposal[] }
 export const emptyTwoParamPlayback = (): TwoParamPlayback => ({ trials: [], proposals: [] });
 
 export function proposeTwoParamTrial(trials: readonly TwoParamTrial[], seed = twoParamSettings.seed, mode: DensityMode = "multivariate", settings: TwoParamSearchSettings = {}): TwoParamProposal {
+  return twoParamProposalFromTrace(proposeTwoParamTrace(trials, seed, mode, settings));
+}
+
+function proposeTwoParamTrace(trials: readonly TwoParamTrial[], seed: number, mode: DensityMode, settings: TwoParamSearchSettings): ProposalTrace {
   getTwoParamObjective(settings.objectivePreset);
   if (!Number.isInteger(seed)) throw new Error("Invalid seed.");
-  const trace = proposeTpe(twoParamProblemForConstraint(settings.constraintPreset), twoParamObservations(trials), twoParamConfig(mode, settings), seed);
-  return twoParamProposalFromTrace(trace);
+  return proposeTpe(twoParamProblemForConstraint(settings.constraintPreset), twoParamObservations(trials), twoParamConfig(mode, settings), seed);
 }
 
 export function twoParamProposalFromTrace(trace: ProposalTrace): TwoParamProposal {
@@ -128,7 +133,10 @@ export function twoParamProposalFromTrace(trace: ProposalTrace): TwoParamProposa
 export function moveTwoParamPlayback(state: TwoParamPlayback, next: number, seed = twoParamSettings.seed, mode: DensityMode = "multivariate", settings: TwoParamSearchSettings = {}): TwoParamPlayback {
   const evaluateTrial = createTwoParamTrialEvaluator(settings.objectivePreset, settings.constraintPreset);
   const { trials, proposals } = advanceHistory(state.trials, state.proposals, next, twoParamSettings.count,
-    (past) => proposeTwoParamTrial(past, seed, mode, settings),
+    (past) => {
+      const trace = proposeTwoParamTrace(past, seed, mode, settings);
+      return { method: trace.method, x1: trace.selected.x1, x2: trace.selected.x2, trace };
+    },
     evaluateTrial);
   return { trials, proposals };
 }

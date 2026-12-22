@@ -40,6 +40,14 @@ type Layout = {
   project3D: (x1: number, x2: number, height: number) => TwoParamProjectedPoint;
 };
 
+// Objective inspection outlives individual models. Capture only the field it evaluates.
+function prepareSurface(setInspection: (text: string) => void, mesh: TwoParamSurfaceVertex[][], key: Play3DSurfaceLayer,
+  label: string, evaluate: (x1: number, x2: number) => number, feasible?: (x1: number, x2: number) => boolean) {
+  return prepareTwoParamSurface(mesh, key, (x1, x2) => {
+    setInspection(`${label} · x₁ = ${x1.toFixed(2)}, x₂ = ${x2.toFixed(2)} · value = ${evaluate(x1, x2).toPrecision(4)}`);
+  }, feasible);
+}
+
 export function usePlay3DScene(props: Play3DSceneInput, layout: Layout) {
   const { viewMode, setInspection, objectivePreset, constraintPreset, sampler, model, gpModel, cmaEsModel, gpAcquisitionName,
     proposal, nextPoint, visible, gpVisible, cmaEsVisible } = props;
@@ -69,18 +77,13 @@ export function usePlay3DScene(props: Play3DSceneInput, layout: Layout) {
     };
     return { good: mesh("good"), bad: mesh("bad"), acquisition: mesh("acquisition") };
   }), [isTop, model, stride, visible.good, visible.bad, visible.acquisition]);
-  function prepareSurface(mesh: TwoParamSurfaceVertex[][], key: Play3DSurfaceLayer, label: string, evaluate: (x1: number, x2: number) => number, feasible?: (x1: number, x2: number) => boolean) {
-    return prepareTwoParamSurface(mesh, key, (x1, x2) => {
-      setInspection(`${label} · x₁ = ${x1.toFixed(2)}, x₂ = ${x2.toFixed(2)} · value = ${evaluate(x1, x2).toPrecision(4)}`);
-    }, feasible);
-  }
   const preparedObjective = useMemo(() => measurePlay3D("objective-surface-prepare", () =>
-    prepareSurface(objectiveMesh, "objective", "Objective contours", objectiveDefinition.evaluate, objectiveView.feasible)),
+    prepareSurface(setInspection, objectiveMesh, "objective", "Objective contours", objectiveDefinition.evaluate, objectiveView.feasible)),
   [objectiveMesh, objectiveDefinition, objectiveView.feasible, setInspection]);
   const preparedDensities = useMemo(() => measurePlay3D("density-surface-prepare", () => ({
-    good: prepareSurface(densityMeshes.good, "good", "Good KDE ℓ(x)", (x1, x2) => model?.evaluate(x1, x2).good ?? 0),
-    bad: prepareSurface(densityMeshes.bad, "bad", "Bad KDE g(x)", (x1, x2) => model?.evaluate(x1, x2).bad ?? 0),
-    acquisition: prepareSurface(densityMeshes.acquisition, "acquisition", "Acquisition", (x1, x2) => model?.evaluate(x1, x2).acquisition ?? 0),
+    good: prepareSurface(setInspection, densityMeshes.good, "good", "Good KDE ℓ(x)", (x1, x2) => model?.evaluate(x1, x2).good ?? 0),
+    bad: prepareSurface(setInspection, densityMeshes.bad, "bad", "Bad KDE g(x)", (x1, x2) => model?.evaluate(x1, x2).bad ?? 0),
+    acquisition: prepareSurface(setInspection, densityMeshes.acquisition, "acquisition", "Acquisition", (x1, x2) => model?.evaluate(x1, x2).acquisition ?? 0),
   })), [densityMeshes, model, setInspection]);
   const preparedGp = useMemo(() => {
     if (isTop || !gpModel?.hasModel) return [];
@@ -93,7 +96,7 @@ export function usePlay3DScene(props: Play3DSceneInput, layout: Layout) {
       const [low, high] = gpModel.scales[key];
       const mesh = twoParamSurfaceMesh(gpModel.grid, 1, (point) => key === "mean"
         ? objectiveHeight(point.mean) : (point[value] - low) / (high - low));
-      return prepareSurface(mesh, layer, label, (x1, x2) => gpModel.evaluate(x1, x2)[value]);
+      return prepareSurface(setInspection, mesh, layer, label, (x1, x2) => gpModel.evaluate(x1, x2)[value]);
     });
   }, [isTop, gpModel, gpVisible.mean, gpVisible.uncertainty, gpVisible.acquisition, gpAcquisitionName, objectiveView, heightScale, setInspection]);
   // Objective geometry does not depend on the trial history.

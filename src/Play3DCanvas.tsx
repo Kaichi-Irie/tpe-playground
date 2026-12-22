@@ -12,7 +12,8 @@ interface CanvasProps {
   floorOutline?: FloorOutline;
 }
 
-export const Play3DCanvas = memo(function Play3DCanvas({ ready, items, floor, viewBox, clipRect, floorOutline }: CanvasProps) {
+// The observer lives until unmount or retry. Keep it independent of scene data.
+function useCanvasLifecycle() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [unavailable, setUnavailable] = useState(false);
   const [revision, redraw] = useState(0);
@@ -37,6 +38,11 @@ export const Play3DCanvas = memo(function Play3DCanvas({ ready, items, floor, vi
     };
   }, [attempt]);
 
+  return { canvas, unavailable, setUnavailable, revision, attempt, retry };
+}
+
+export const Play3DCanvas = memo(function Play3DCanvas({ ready, items, floor, viewBox, clipRect, floorOutline }: CanvasProps) {
+  const { canvas, unavailable, setUnavailable, revision, attempt, retry } = useCanvasLifecycle();
   useLayoutEffect(() => {
     // The SVG and canvas share their container. Wait for its first real size
     // and let the SVG measurement drive both updates on subsequent resizes.

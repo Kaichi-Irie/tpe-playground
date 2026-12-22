@@ -3,7 +3,7 @@ import type { Observation, Point, Problem } from "../types";
 import { historyKeyFor } from "../provenance";
 import { sampleUniformPoint } from "../validation";
 import { defaultGpLengthScale, fitGp, proposeGp, resolveGpConfig, restoreGpModel } from "./engine";
-import { buildKernelMatrix, euclideanDistance, kernelValue } from "./kernels";
+import { prepareKernelMatrix, euclideanDistance, kernelValue } from "./kernels";
 import * as linalg from "./linalg";
 import type { GpSnapshot } from "./types";
 
@@ -78,8 +78,10 @@ describe("GP kernels and posterior", () => {
     const matern = (1 + s + s * s / 3) * Math.exp(-s);
     expect(kernelValue("matern52", 2, 2)).toBeCloseTo(matern, 14);
     expect(kernelValue("matern52", 1e308, 1e-308)).toBe(0);
-    expect(buildKernelMatrix([[3, 4], [3, 6]], "matern52", 2, 0.5))
-      .toEqual(Float64Array.of(1.25, matern, matern, 1.25));
+    const matrixAt = prepareKernelMatrix([[3, 4], [3, 6]], "matern52", 0.5);
+    expect(matrixAt(2)).toEqual(Float64Array.of(1.25, matern, matern, 1.25));
+    const shorter = kernelValue("matern52", 2, 1);
+    expect(matrixAt(1)).toEqual(Float64Array.of(1.25, shorter, shorter, 1.25));
   });
 
   it("uses the prior when empty and the observed location with one trial", () => {

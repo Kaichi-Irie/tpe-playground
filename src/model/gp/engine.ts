@@ -3,7 +3,7 @@ import { randomSample, validateRandomSeed } from "../numpyRandom";
 import { dataKey, freezeData, historyKeyFor } from "../provenance";
 import type { Observation, Parameter, Point, Problem } from "../types";
 import { sampleUniformPoint, validateObservations, validateProblem } from "../validation";
-import { buildKernelMatrix, euclideanDistance, kernelValue } from "./kernels";
+import { prepareKernelMatrix, euclideanDistance, kernelValue } from "./kernels";
 import { choleskyDecompose, choleskyLogDet, solveCholesky, solveLower } from "./linalg";
 import type { FittedGpModel, GpConfig, GpPrediction, GpProposalTrace, GpScoring, GpSnapshot, ResolvedGpConfig } from "./types";
 
@@ -109,6 +109,7 @@ function factorTrainingMatrix(
   config: ResolvedGpConfig,
   lengthScale: number,
   targets: Float64Array,
+  matrixAt = prepareKernelMatrix(coords, config.kernel, config.noise),
 ) {
   const n = coords.length;
   let lower: Float64Array;
@@ -117,8 +118,7 @@ function factorTrainingMatrix(
     lower = new Float64Array(n * n);
     for (let i = 0; i < n; i++) lower[i * n + i] = config.noise;
   } else {
-    const matrix = buildKernelMatrix(coords, config.kernel, lengthScale, config.noise);
-    lower = choleskyDecompose(matrix, n).lower;
+    lower = choleskyDecompose(matrixAt(lengthScale), n).lower;
   }
   const alpha = solveCholesky(lower, n, targets);
   const likelihood = -0.5 * (dot(targets, alpha) + choleskyLogDet(lower, n)) - n * logSqrtTwoPi;
@@ -159,9 +159,10 @@ function fitTrainingMatrix(
   config: ResolvedGpConfig,
   targets: Float64Array,
 ) {
+  const matrixAt = prepareKernelMatrix(coords, config.kernel, config.noise);
   const evaluate = (lengthScale: number) => ({
     lengthScale,
-    ...factorTrainingMatrix(coords, config, lengthScale, targets),
+    ...factorTrainingMatrix(coords, config, lengthScale, targets, matrixAt),
   });
   if (config.lengthScaleRule === "manual") return evaluate(config.lengthScale);
   if (coords.length < 2) return evaluate(Math.max(Number.MIN_VALUE, span / 5));

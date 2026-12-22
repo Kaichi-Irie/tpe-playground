@@ -20,7 +20,7 @@ function initialTheme(): boolean {
 export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
   const [route, setRoute] = useState(() => {
     const start = initialRoute ?? readRoute(typeof window === "undefined" ? "" : window.location.hash);
-    return { ...start, visit: 0, navigation: 0, visited2D: start.page === "play-2d", retained: null as Play3DSession | null };
+    return { ...start, visit: 0, navigation: 0, visited2D: start.page === "play-2d" };
   });
   const { page } = route;
   // Keep the Lab mounted after the first visit so its stage, progress, and settings survive tab switches.
@@ -28,14 +28,11 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
   useEffect(() => { if (page === "lab") setLabVisited(true); }, [page]);
   // Play 3D unmounts when hidden so no search work keeps running; its committed run and view return on the next visit.
   const play3DSession = useRef<Play3DSession | null>(null);
-  const retainPlay3D = useCallback((session: Play3DSession) => { play3DSession.current = session; }, []);
   const [algorithmContainer, setAlgorithmContainer] = useState<HTMLDivElement | null>(null);
   const syncRoute = useCallback(() => {
     const next = readRoute(window.location.hash);
-    const retained = next.page === "play-3d" && !next.share ? play3DSession.current : null;
     setRoute((current) => ({
       ...next,
-      retained,
       visited2D: current.visited2D || next.page === "play-2d",
       visit: current.page === next.page && !next.share ? current.visit : current.visit + 1,
       // Play 2D also pauses on hash changes that keep the same page and visit.
@@ -62,9 +59,7 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
       <ErrorBoundary routeKey={`${page}:${route.visit}`} onError={() => { setLabVisited(false); play3DSession.current = null; }}>
       {(labVisited || page === "lab") && <div hidden={page !== "lab"} className="lab-page"><Suspense fallback={<p>Loading explanation…</p>}><StepExplanation visible={page === "lab"} initialStage={route.page === "lab" ? route.labStage : undefined} stageNavigation={route.navigation} algorithmContainer={page === "lab" ? algorithmContainer : null} />{page === "lab" && <ChunkLoadComplete />}</Suspense></div>}
       <div hidden={page === "about" || page === "lab"} className="play-page">
-      {/* Only a new default visit opens after the startup trials; settings links and retained sessions (even at trial 0) do not. */}
-      {page === "play-3d" && <Play3D key={route.visit} sharedSettings={route.share} retained={route.retained}
-        startWithStartup={!route.share && !route.retained} onRetain={retainPlay3D} />}
+      {page === "play-3d" && <Play3D key={route.visit} sharedSettings={route.share} sessionRef={play3DSession} />}
       {route.visited2D && <Play2D active={page === "play-2d"} hidden={page !== "play-2d"} sharedSettings={page === "play-2d" ? route.share : null}
         visit={route.visit} navigation={route.navigation} />}
       </div>

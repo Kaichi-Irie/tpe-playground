@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTwoParamView, emptyTwoParamPlayback, moveTwoParamPlayback, proposeTwoParamTrial, twoParamSettings, getTwoParamObjective, twoParamObjectivePresets } from "./twoParamTpe";
+import { buildTwoParamView, emptyTwoParamPlayback, moveTwoParamPlayback, proposeTwoParamTrial, twoParamSettings, getTwoParamObjective, twoParamObjectivePresets, twoParamProposalFromTrace } from "./twoParamTpe";
 
 const sample = (x1: number, x2: number) => ({ id: 1, x1, x2, value: 0, constraints: [], violation: 0 });
 
@@ -121,7 +121,13 @@ describe("adjustable two-parameter search", () => {
       expect(preview.trace.groups.every((group) => group.candidates.length === 4)).toBe(true);
       const next = moveTwoParamPlayback(past, 11, 42, mode, settings);
       expect(next.trials.slice(0, 10)).toEqual(past.trials);
-      expect(next.proposals[10]).toEqual(preview);
+      expect(next.proposals[10]).not.toHaveProperty("candidates");
+      expect(next.proposals[10]).not.toHaveProperty("axisCandidates");
+      expect(twoParamProposalFromTrace(next.proposals[10].trace)).toEqual(preview);
+      const changed = moveTwoParamPlayback(next, 12, 42, mode, { ...settings, gamma: 0.3 });
+      const rewind = moveTwoParamPlayback(changed, 11, 42, mode, settings);
+      expect(rewind.proposals).toEqual(next.proposals);
+      expect(moveTwoParamPlayback(rewind, 12, 42, mode, { ...settings, gamma: 0.3 })).toEqual(changed);
       expect(next).toEqual(moveTwoParamPlayback(past, 11, 42, mode, settings));
       expect(model.evaluate(0, 0).acquisition).toBeCloseTo(Math.log(model.evaluate(0, 0).good / model.evaluate(0, 0).bad), 10);
     }
