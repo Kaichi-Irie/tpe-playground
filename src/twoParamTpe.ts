@@ -1,3 +1,4 @@
+export type { TwoParamCoordinate, TwoParamOptimumPoint, TwoParamOptimum, TwoParamObjectiveDefinition } from "./twoParamObjectives";
 import { fitTpe, needsFeasibleGood, proposeTpe } from "./model/tpe/engine";
 import type { TwoParamConstraintPreset } from "./twoParamConstraints";
 import { advanceHistory } from "./model/history";

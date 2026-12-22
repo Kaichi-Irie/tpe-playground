@@ -305,3 +305,13 @@ it("keeps the compared runs in order for other focused samplers", () => {
   expect(html).toContain('title="Switch main view to Random"');
   expect(html).toContain("Random is dashed gray.");
 });
+
+it("explains numerically estimated optimum references", () => {
+  for (const [objectivePreset, constraintPreset, estimated] of [
+    ["multimodal", "none", true], ["narrow", "none", true], ["rosenbrock", "disk", true], ["rastrigin", "band", true],
+    ["quadratic", "halfplane", false], ["rotated", "band", false], ["branin", "halfplane", false], ["staircase", "disk", false],
+  ] as const) {
+    const html = renderToStaticMarkup(<Play3DPerformance {...emptyTwoParamPlayback()} comparedTrials={[]} seed={42} objectivePreset={objectivePreset} constraintPreset={constraintPreset} />);
+    expect(html.includes("The optimum reference is numerically estimated.")).toBe(estimated);
+  }
+});

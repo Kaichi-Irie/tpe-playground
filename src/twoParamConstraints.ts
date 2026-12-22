@@ -1,4 +1,4 @@
-import type { TwoParamObjectivePreset } from "./twoParamProblem";
+import { pointOptimum, twoParamObjectivePresets, type TwoParamObjectivePreset, type TwoParamOptimum, type TwoParamCoordinate } from "./twoParamObjectives";
 
 type Coordinate = readonly [x1: number, x2: number];
 type Constraint = (x1: number, x2: number) => number;
@@ -52,22 +52,58 @@ export function violation(x1: number, x2: number, preset: TwoParamConstraintPres
   return getTwoParamConstraint(preset).constraints.reduce((sum, constraint) => sum + Math.max(0, constraint(x1, x2)), 0);
 }
 
-// Constrained references from issue #47. Disk coordinates are refined onto the
-// feasible side of the boundary to preserve the precision of the objective values.
+// References use feasible-side rounding for floating-point boundary points.
+function reference(preset: Exclude<TwoParamConstraintPreset, "none">, objective: TwoParamObjectivePreset, x: number, y: number, exact = false): TwoParamOptimum {
+  if (violation(x, y, preset) > 0) {
+    if (preset === "disk") { x += (3 - x) * 1e-12; y += (3 - y) * 1e-12; }
+    else if (preset === "band" && x + y > 3.2) y -= 1e-13;
+    else y += 1e-13;
+  }
+  return pointOptimum(x, y, twoParamObjectivePresets[objective].evaluate(x, y), exact);
+}
+function region(x: number, y: number, value: number, outline: readonly TwoParamCoordinate[]): TwoParamOptimum {
+  return { ...pointOptimum(x, y, value, true), kind: "region", region: outline };
+}
+const angle = Math.asin(-0.5 / 0.7);
+const cap: TwoParamCoordinate[] = Array.from({ length: 65 }, (_, i) => {
+  const a = angle + (-Math.PI - 2 * angle) * i / 64;
+  return [3 + 0.7 * Math.cos(a), 3 + 0.7 * Math.sin(a)];
+});
+function rotatedReference(preset: "band" | "halfplane"): TwoParamOptimum {
+  const target = preset === "band" ? 2.8 : 3, t = target + 0.5;
+  const z1 = 70 * t / 98.04, z2 = 0.2 * t / 98.04;
+  const x = -1.5 + 0.8 * z1 - 0.6 * z2;
+  return reference(preset, "rotated", x, target - x, true);
+}
 export const twoParamConstrainedOptima = {
   disk: {
-    multimodal: { x1: 2.425204327816748, x2: 2.600487878482530, value: 3.52863724504 },
-    quadratic: { x1: 2.820727560240071, x2: 2.323345440906138, value: 2.19735104013 },
-    rosenbrock: { x1: 2.315728490720231, x2: 3.147555079844691, value: 0.492372851409 },
+    multimodal: reference("disk", "multimodal", 2.4252043205401903, 2.600487888951617),
+    quadratic: reference("disk", "quadratic", 2.820727571618215, 2.3233454378916094),
+    rosenbrock: reference("disk", "rosenbrock", 2.3157284909825426, 3.1475550810611805),
+    rastrigin: reference("disk", "rastrigin", 2.9899172775745386, 2.4798244674205776),
+    branin: reference("disk", "branin", 3.4622293577301035, 2.4743156642504784),
+    rotated: reference("disk", "rotated", 2.468173082438185, 3.4551484700146733),
+    narrow: reference("disk", "narrow", 2.360333902880728, 2.715698603246136),
+    staircase: region(3, 2.4, 10, cap),
   },
   band: {
-    multimodal: { x1: 3.06489403, x2: -0.12322861, value: 0.99258810262 },
-    quadratic: { x1: 2.88, x2: -0.08, value: 0.38088 },
-    rosenbrock: { x1: 1.24622306, x2: 1.55377694, value: 6.06755012619e-5 },
+    multimodal: reference("band", "multimodal", 3.0648940372420475, -0.12322860717802576),
+    quadratic: reference("band", "quadratic", 2.88, -0.08, true),
+    rosenbrock: reference("band", "rosenbrock", 1.246223062465434, 1.5537769375345656),
+    rastrigin: reference("band", "rastrigin", 2.8499999993788077, 0.3500000006211927),
+    branin: reference("band", "branin", 4.980336826112865, -2.180336826112865),
+    rotated: rotatedReference("band"),
+    narrow: reference("band", "narrow", 2.890105463647769, -0.09010546364776958),
+    staircase: region(3.44, -0.56, 4, [[3.3, -0.5], [3.5, -0.7], [3.5, -0.5]]),
   },
   halfplane: {
-    multimodal: { x1: 3.08953093, x2: -0.08953093, value: 0.993969214296 },
-    quadratic: { x1: 3, x2: 0, value: 0.45 },
-    rosenbrock: { x1: 1.30254287, x2: 1.69745713, value: 9.1602614156e-5 },
+    multimodal: reference("halfplane", "multimodal", 3.089530940972267, -0.08953094097226688),
+    quadratic: reference("halfplane", "quadratic", 3, 0, true),
+    rosenbrock: reference("halfplane", "rosenbrock", 1.3025428673923, 1.6974571326077),
+    rastrigin: reference("halfplane", "rastrigin", 2.989917277097702, 0.4899172759056096),
+    branin: reference("halfplane", "branin", 5, -2, true),
+    rotated: rotatedReference("halfplane"),
+    narrow: reference("halfplane", "narrow", 2.987968200225402, 0.01203179977459783),
+    staircase: region(4.15, -0.85, 5, [[3.5, -0.5], [4.5, -0.5], [4.5, -1.5]]),
   },
-} satisfies Record<Exclude<TwoParamConstraintPreset, "none">, Record<TwoParamObjectivePreset, { x1: number; x2: number; value: number }>>;
+} satisfies Record<Exclude<TwoParamConstraintPreset, "none">, Record<TwoParamObjectivePreset, TwoParamOptimum>>;

@@ -503,6 +503,15 @@ describe("share links after a mid-run setting change", () => {
   });
 });
 
+it("round-trips every Play 3D preset with each sampler and supported constraints", () => {
+  for (const preset of Object.keys(twoParamObjectivePresets) as TwoParamObjectivePreset[]) {
+    for (const sampler of ["tpe", "gp", "cmaes", "random"] as const) for (const constraint of sampler === "tpe" || sampler === "random" ? ["none", "disk", "band", "halfplane"] as const : ["none"] as const) {
+      const url = createShareUrl(pageUrl, sampler === "tpe" ? { page: "play-3d", preset, sampler, constraint, mode: "multivariate", settings: play3DDefaults.settings } : sampler === "gp" ? { page: "play-3d", preset, sampler, constraint, gpSettings: gpDefaults } : { page: "play-3d", preset, sampler, constraint }, 7);
+      expect(decodePlay3D(readRoute(new URL(url).hash).share)).toMatchObject({ preset, sampler, constraint, seed: 7 });
+    }
+  }
+});
+
 it("round-trips random sampler links and comparison choices", () => {
   const decode2 = (params: URLSearchParams | null) => readPlay2DSharedSearch(params, play2DDefaults, objectivePresets, trialLimit, 10);
   for (const page of ["play-2d", "play-3d"] as const) {

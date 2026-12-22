@@ -1,0 +1,14 @@
+# Play 3D benchmarks
+
+All objectives minimize on `[-5, 5]²`; their unconstrained minima are zero. Numerical shifts use deterministic grid search followed by coordinate and diagonal refinement. Coordinates below are in the shared domain.
+
+- **Multimodal:** `0.12(x₁−0.7)² + 0.18(x₂+0.5)² + sin(1.4x₁)cos(1.1x₂) + c`, with `c` chosen to shift the minimum to zero. Its approximate optimum is `(-0.9193, -0.1186)`. Interacting valleys test exploration versus exploitation.
+- **Quadratic:** `0.12(x₁−1.5)² + 0.18(x₂+1)²`. The exact optimum is `(1.5, -1)`. This axis-aligned bowl is a smooth baseline.
+- **Rosenbrock:** `[(1−x₁)² + 100(x₂−x₁²)²]/1000`. The exact optimum is `(1, 1)`; its curved narrow valley tests coordinate coupling (Rosenbrock, 1960, “An Automatic Method for Finding the Greatest or Least Value of a Function”, *The Computer Journal* 3, 175–184).
+- **Rastrigin:** `20 + Σᵢ(uᵢ² − 10 cos(2πuᵢ))`, where `u₁=(x₁−1)/2` and `u₂=(x₂+1.5)/2`. The map covers `[-3,2] × [-1.75,3.25]`; the exact optimum is `(1, -1.5)`. Regular local minima test escape from repeated traps (Rastrigin, 1974, *Systems of Extremal Control*; Mühlenbein, Schomisch and Born, 1991, “The Parallel Genetic Algorithm as Function Optimizer”, *Parallel Computing* 17, 619–632).
+- **Branin:** `(v−bu²+cu−6)² + 10(1−t)cos(u) + 10 − 5/(4π)`, with `u=1.5x₁+2.5`, `v=1.5x₂+7.5`, `b=5.1/(4π²)`, `c=5/π`, `t=1/(8π)`. The map covers `[-5,10] × [0,15]`. Three exact equal minima map from `(u,v)=(-π,12.275), (π,2.275), (3π,2.475)`; they test allocation across equivalent basins (Dixon and Szegő, 1978, *Towards Global Optimisation 2*; Forrester, Sóbester and Keane, 2008, *Engineering Design via Surrogate Modelling*).
+- **Rotated quadratic:** `0.02z₁²+z₂²`, where `z₁=0.8(x₁+1.5)+0.6(x₂−1)` and `z₂=−0.6(x₁+1.5)+0.8(x₂−1)`. Its exact optimum is `(-1.5, 1)`. The rotated, ill-conditioned valley tests covariance adaptation (Hansen et al., 2009, “Real-Parameter Black-Box Optimization Benchmarking 2009: Experimental Setup”, COCO/BBOB).
+- **Narrow global minimum:** `c − 1.5 exp(−[(x₁+1.5)²+(x₂−1)²]/6.48) − 2.8 exp(−[(x₁−2.5)²+(x₂+0.5)²]/0.605)`, where `c` shifts the minimum to zero. The approximate optimum is `(2.4879, -0.4954)`. A broad shallow basin competes with a narrow deeper basin.
+- **Staircase:** `floor(|x₁+1.5|) + 2 floor(|x₂+1.5|)`. Its exact optimal plateau is `(-2.5,-0.5) × (-2.5,-0.5)`; its polygon is an outline, with boundary excluded. Flat plateaus and jumps test behavior with ties.
+
+The constrained references use the disk `(x₁−3)²+(x₂−3)² ≤ 0.7²`, the band `2.8 ≤ x₁+x₂ ≤ 3.2`, and the half-plane `x₁+x₂ ≥ 3`. Quadratic and rotated references for band and half-plane, Branin for half-plane, and all Staircase references are exact; the remaining references are numerically refined. Staircase region outlines represent closures of plateau portions and may include boundary points with different values; the disk cap is polygonally approximated.

@@ -25,7 +25,7 @@ it("samples the actual minimum and resolves the innermost bowl contours", () => 
 
 it("resolves closed Rosenbrock contours around (1, 1) in original function values", () => {
   const view = createTwoParamObjectiveView("rosenbrock");
-  expect(view.optimum).toEqual({ x1: 1, x2: 1, value: 0 });
+  expect(view.optimum).toMatchObject({ kind: "point", x1: 1, x2: 1, value: 0, exact: true });
   expect(view.levels[0]).toBe(0.0001);
   for (const segment of view.contours) for (const point of [segment.a, segment.b]) {
     expect(getTwoParamObjective("rosenbrock").evaluate(point.x1, point.x2)).toBeCloseTo(segment.level, 10);
@@ -58,5 +58,39 @@ it("keeps both height scales finite, ordered, and anchored at the same optimum",
     }
     expect(view.normalize(view.low + (view.high - view.low) / 10, "linear")).toBeCloseTo(0.1, 12);
     expect(view.normalize(view.low + view.softening, "log")).toBeGreaterThan(view.normalize(view.low + view.softening, "linear"));
+  }
+});
+
+it("normalizes every preset and resolves Branin minima and staircase geometry", async () => {
+  const { twoParamObjectivePresets, twoParamUnconstrainedOptima } = await import("./twoParamObjectives");
+  for (const preset of Object.keys(twoParamObjectivePresets) as (keyof typeof twoParamObjectivePresets)[]) {
+    const view = createTwoParamObjectiveView(preset);
+    expect(view.low).toBe(0);
+    for (const scale of ["linear", "log"] as const) {
+      expect(view.normalize(view.low, scale)).toBe(0);
+      expect(view.normalize(view.high, scale)).toBeCloseTo(1, 12);
+      const values = [view.low, (view.low + view.high) / 2, view.high].map((v) => view.normalize(v, scale));
+      expect(values.every(Number.isFinite)).toBe(true);
+      expect(values[1]).toBeGreaterThanOrEqual(values[0]);
+      expect(values[2]).toBeGreaterThanOrEqual(values[1]);
+    }
+  }
+  const branin = createTwoParamObjectiveView("branin");
+  for (const p of twoParamUnconstrainedOptima.branin.points) expect(branin.grid.flat().some((v) => v.x1 === p.x1 && v.x2 === p.x2 && v.objective <= 1e-12)).toBe(true);
+  for (const constraint of ["none", "disk", "band", "halfplane"] as const) {
+    const view = createTwoParamObjectiveView("staircase", constraint);
+    expect(view.stepped).toBe(true);
+    expect(view.optimum.kind).toBe("region");
+    expect(view.optimum.region!.length).toBeGreaterThan(2);
+    expect(view.contours.every(({ a, b }) => a.x1 === b.x1 || a.x2 === b.x2)).toBe(true);
+    for (const x of [-0.500001, -0.499999]) expect(view.grid.some((row) => row[0].x1 === x)).toBe(true);
+    if (constraint !== "none") {
+      expect(view.grid.length).toBeGreaterThan(createTwoParamObjectiveView("staircase").grid.length);
+      for (const line of view.boundaries) for (let i = 1; i < line.length; i++) {
+        if (line[i - 1].objective !== line[i].objective) {
+          expect(Math.hypot(line[i].x1 - line[i - 1].x1, line[i].x2 - line[i - 1].x2)).toBeLessThan(1e-4);
+        }
+      }
+    }
   }
 });

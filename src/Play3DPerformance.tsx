@@ -8,7 +8,7 @@ import { ComparisonPanel, type ComparedTrials } from "./ProgressComparison";
 import { PanelClose } from "./PanelClose";
 import { getSampler, type SamplerId } from "./samplers";
 import type { TwoParamCmaEsProposal } from "./twoParamCmaEs";
-import { twoParamDefaultModelSettings, emptyTwoParamPlayback, findTwoParamObjectiveMinimum, moveTwoParamPlayback, twoParamSettings, type DensityMode, type TwoParamModelSettings, type TwoParamObjectivePreset, type TwoParamSearchSettings, type TwoParamPlayback, type TwoParamTrial } from "./twoParamTpe";
+import { twoParamDefaultModelSettings, emptyTwoParamPlayback, findTwoParamObjectiveOptimum, moveTwoParamPlayback, twoParamSettings, type DensityMode, type TwoParamModelSettings, type TwoParamObjectivePreset, type TwoParamSearchSettings, type TwoParamPlayback, type TwoParamTrial } from "./twoParamTpe";
 
 const asMetricTrials = (values: readonly TwoParamTrial[]) => values.map((trial) => ({ id: trial.id, x: trial.x1, y: trial.value, feasible: trial.violation === 0 }));
 
@@ -78,7 +78,8 @@ export const Play3DPerformance = memo(function Play3DPerformance({ trials, propo
 }) {
   const samplerDef = getSampler(sampler);
   const unsupported = !samplerDef.supportsConstraints && constraintPreset !== "none";
-  const minimum = useMemo(() => unsupported ? 0 : findTwoParamObjectiveMinimum(objectivePreset, constraintPreset), [unsupported, objectivePreset, constraintPreset]);
+  const optimum = useMemo(() => unsupported ? null : findTwoParamObjectiveOptimum(objectivePreset, constraintPreset), [unsupported, objectivePreset, constraintPreset]);
+  const minimum = optimum?.value ?? 0;
   const { bandwidth, bandwidthRule = "constant", gamma, weights, priorWeight, startupTrials, candidates, infeasibleFilling: filling = true } = settings;
   // Only TPE has an infeasible-filling setting to flip.
   const alternate = useMemo(() => sampler !== "tpe" || constraintPreset === "none" || unsupported ? null : {
@@ -99,6 +100,6 @@ export const Play3DPerformance = memo(function Play3DPerformance({ trials, propo
     comparedTrials={comparedTrials.map(({ id, trials: samples }) => ({ id, trials: asMetricTrials(samples) }))}
     compareControls={compare && onCompareChange ? { page: "play-3d", selected: compare, onChange: onCompareChange } : undefined}
     onFocusSampler={onFocusSampler} onSeek={onSeek}
-    approximate={!constrained && objectivePreset === "multimodal"} constrained={constrained}
+    approximate={optimum !== null && !optimum.exact} constrained={constrained}
     alternate={flippedTrials ? { label: `Filling ${filling ? "off" : "on"}${failed ? " (unavailable)" : ""}`, trials: asMetricTrials(flippedTrials) } : undefined} />;
 });
