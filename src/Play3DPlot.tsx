@@ -61,6 +61,14 @@ export interface Play3DPlotProps extends Play3DSceneInput {
   onCameraChange?: (camera: Play3DCamera) => void;
 }
 
+function useCameraFrame() {
+  const cameraFrame = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
+  }, []);
+  return cameraFrame;
+}
+
 export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
   const { viewMode, setViewMode, onRotate, rotateGuideId, initialCamera, onCameraChange, setInspection, objectivePreset, constraintPreset,
     sampler, model, gpModel, cmaEsModel, gpAcquisitionName, proposal, nextPoint, visible, gpVisible, cmaEsVisible } = props;
@@ -84,11 +92,8 @@ export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
   const [focusedCandidate, setFocusedCandidate] = useState<number | null>(null);
   useEffect(() => setFocusedCandidate(null), [sampler]);
   const drag = useRef<{ x: number; y: number; id: number } | null>(null);
-  const cameraFrame = useRef<number | null>(null);
+  const cameraFrame = useCameraFrame();
   const pendingRotation = useRef({ yaw: 0, pitch: 0 });
-  useEffect(() => () => {
-    if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
-  }, []);
   function flushRotation() {
     if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
     cameraFrame.current = null;

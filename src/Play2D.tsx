@@ -264,7 +264,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
             {(isGp ? gpVisible.objective : isRandom ? randomVisible.objective : visible.objective) && <path d={objectivePath} className="objective-line" />}
             {gpPaths && gpVisible.mean && <path d={gpPaths.mean} className="gp-mean-line" />}
             {gpPaths && gpVisible.acquisition && <path d={gpPaths.acquisition} className="gp-acq-line" />}
-            {nextX !== undefined && <g aria-label="Proposed point and candidate positions">
+            {nextX !== undefined && <g aria-label={isTpe ? "Proposed point and candidate positions" : "Proposed point"}>
               {showCandidateTicks && proposal?.candidates.map((candidate, i) => <line key={i} x1={sx(candidate.x)} x2={sx(candidate.x)} y1={box.bottom - 12} y2={box.bottom} className="candidate-tick"><title>Candidate {i + 1}: x = {candidate.x.toFixed(3)}, log ℓ/g = {candidate.logRatio.toFixed(3)}</title></line>)}
               <line x1={sx(nextX)} x2={sx(nextX)} y1={box.top} y2={box.bottom} className="proposal-line"><title>Next x = {nextX.toFixed(3)}</title></line>
             </g>}

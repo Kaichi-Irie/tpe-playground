@@ -77,16 +77,16 @@ type Play3DProps = {
   sharedSettings?: URLSearchParams | null;
   initialViewMode?: Play3DViewMode;
   /** Restores a previous visit; ignored for share links, which always start fresh at trial 0. */
-  retained?: Play3DSession | null;
-  onRetain?: (session: Play3DSession) => void;
+  sessionRef?: React.RefObject<Play3DSession | null>;
   /** Starts a fresh unshared visit after the default startup trials; ignored for share links and retained sessions. */
   startWithStartup?: boolean;
 };
 
-export default function Play3D({ sharedSettings = null, initialViewMode = "3d", retained = null, onRetain, startWithStartup = true }: Play3DProps = {}) {
-  const restored = sharedSettings ? null : retained;
+export default function Play3D({ sharedSettings = null, initialViewMode = "3d", sessionRef, startWithStartup = true }: Play3DProps = {}) {
+  // Only read the saved session in lazy initializers. Never capture a prior run in render callbacks.
+  const restore = () => sharedSettings ? null : sessionRef?.current;
   const [inspection, setInspection] = useState("");
-  const search = usePlay3DSearch(sharedSettings, setInspection, restored?.search, startWithStartup && !sharedSettings && !restored);
+  const search = usePlay3DSearch(sharedSettings, setInspection, () => restore()?.search, startWithStartup);
   const {
     sampler, compare, mode, seed, objectivePreset, constraintPreset, settings, searchSettings, gpSettings, cmaEsSettings, cmaEsDraft,
     activePlayback, step, complete, unsupported, comparedTrials, controls,
@@ -172,10 +172,10 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
     return { x1, x2 };
   }, [trials, isRandom, constraintPreset, gpProposal, cmaEsModel, proposal, seed]);
 
-  const [gpVisible, setGpVisible] = useState(() => restored?.gpVisible ?? { objective: true, mean: true, uncertainty: true, observations: true, acquisition: false });
-  const [visible, setVisible] = useState<Record<Layer, boolean>>(() => restored?.visible ?? { objective: true, good: true, bad: true, observations: true, candidates: true, acquisition: false });
-  const [cmaEsVisible, setCmaEsVisible] = useState(() => restored?.cmaEsVisible ?? { objective: true, ellipse: true, generation: true, meanPath: true, observations: true });
-  const [randomVisible, setRandomVisible] = useState(() => restored?.randomVisible ?? defaultRandomVisible);
+  const [gpVisible, setGpVisible] = useState(() => restore()?.gpVisible ?? { objective: true, mean: true, uncertainty: true, observations: true, acquisition: false });
+  const [visible, setVisible] = useState<Record<Layer, boolean>>(() => restore()?.visible ?? { objective: true, good: true, bad: true, observations: true, candidates: true, acquisition: false });
+  const [cmaEsVisible, setCmaEsVisible] = useState(() => restore()?.cmaEsVisible ?? { objective: true, ellipse: true, generation: true, meanPath: true, observations: true });
+  const [randomVisible, setRandomVisible] = useState(() => restore()?.randomVisible ?? defaultRandomVisible);
   const guide = usePlayGuide({ page: "play-3d", step: search.tpeStep, startupTrials: settings.startupTrials, acquisitionVisible: visible.acquisition, seeking: seekTarget !== null }, !constraintHint && !isCmaEs && !isGp && !isRandom && !overlays.suppressGuide);
   useEffect(() => {
     if (!constraintHint || overlays.suppressGuide) return;
@@ -189,24 +189,17 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
   }, [constraintHint, guide.workspaceRef, overlays.suppressGuide]);
-  const { retire } = guide;
-  const onRotate = useCallback(() => retire("rotate"), [retire]);
   const guideAcquisition = guide.active === "acquisition";
-  const [viewMode, setViewMode] = useState(restored?.viewMode ?? initialViewMode);
+  const [viewMode, setViewMode] = useState(() => restore()?.viewMode ?? initialViewMode);
   const session = useMemo((): Play3DSession => ({ search: search.snapshot, viewMode, visible, gpVisible, cmaEsVisible, randomVisible }),
     [search.snapshot, viewMode, visible, gpVisible, cmaEsVisible, randomVisible]);
   // The camera changes on every drag frame; keep it in a ref so retaining it never re-renders Play 3D.
-  const [initialCamera] = useState(restored?.camera);
+  const [initialCamera] = useState(() => restore()?.camera);
   const camera = useRef(initialCamera);
-  const retainedSession = useRef(session);
-  useEffect(() => {
-    retainedSession.current = session;
-    onRetain?.({ ...session, camera: camera.current });
-  }, [onRetain, session]);
-  const retainCamera = useCallback((next: Play3DCamera) => {
-    camera.current = next;
-    onRetain?.({ ...retainedSession.current, camera: next });
-  }, [onRetain]);
+  useLayoutEffect(() => {
+    if (sessionRef) sessionRef.current = { ...session, camera: camera.current };
+  }, [sessionRef, session]);
+  const { onRotate, retainCamera } = usePlotCallbacks(guide.retire, sessionRef, camera);
   const isTop = viewMode === "top";
   const showRotateGuide = !isTop && guide.active === "rotate";
   const cmaEsSnapshot = cmaEsModel?.snapshot;
@@ -338,4 +331,15 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
         onFocusSampler={changeSampler} onSeek={controls.onMove} comparedTrials={comparedTrials} trials={activePlayback.trials} proposals={activePlayback.proposals} seed={seed} objectivePreset={objectivePreset} constraintPreset={constraintPreset} mode={mode} settings={settings} sampler={sampler} cmaEsSettings={cmaEsSettings} gpSettings={gpSettings} />}
     </details>
   </section>;
+}
+
+// These stable callbacks outlive a run. Keep their closure separate from the history and scene.
+function usePlotCallbacks(retire: ReturnType<typeof usePlayGuide>["retire"], sessionRef: Play3DProps["sessionRef"],
+  camera: React.RefObject<Play3DCamera | undefined>) {
+  const onRotate = useCallback(() => retire("rotate"), [retire]);
+  const retainCamera = useCallback((next: Play3DCamera) => {
+    camera.current = next;
+    if (sessionRef?.current) sessionRef.current = { ...sessionRef.current, camera: next };
+  }, [sessionRef, camera]);
+  return { onRotate, retainCamera };
 }

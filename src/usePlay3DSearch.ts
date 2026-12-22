@@ -9,7 +9,7 @@ import { emptyTwoParamGpPlayback, moveTwoParamGpPlayback, type TwoParamGpProposa
 import { constrainSettings } from "./searchSettings";
 import { readPlay3DSharedSearch, type SharedSearch } from "./shareSearch";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { twoParamDefaultModelSettings, twoParamObjectivePresets, emptyTwoParamPlayback, moveTwoParamPlayback, twoParamSettings, type DensityMode, type TwoParamObjectivePreset, type TwoParamModelSettings, type TwoParamPlayback, type TwoParamTrial } from "./twoParamTpe";
+import { twoParamDefaultModelSettings, twoParamObjectivePresets, emptyTwoParamPlayback, moveTwoParamPlayback, twoParamSettings, type DensityMode, type TwoParamObjectivePreset, type TwoParamModelSettings, type TwoParamPlayback, type TwoParamSearchSettings, type TwoParamTrial } from "./twoParamTpe";
 import { getSampler, type SamplerId } from "./samplers";
 import { emptyTwoParamRandomPlayback, moveTwoParamRandomPlayback, type TwoParamRandomPlayback } from "./randomBaseline";
 import { emptyTwoParamCmaEsPlayback, moveTwoParamCmaEsPlayback, type TwoParamCmaEsSettings, type TwoParamSampler } from "./twoParamCmaEs";
@@ -41,25 +41,12 @@ export interface Play3DSearchSnapshot {
 type TwoParamCmaEsPlayback = ReturnType<typeof emptyTwoParamCmaEsPlayback>;
 type TwoParamGpPlayback = ReturnType<typeof emptyTwoParamGpPlayback>;
 
-// A fresh unshared visit opens on the first TPE proposal, evaluated synchronously so no empty frame appears.
-function initialSnapshot(sharedSettings: URLSearchParams | null, startWithStartup = false): Play3DSearchSnapshot {
+function initialSettings(sharedSettings: URLSearchParams | null) {
   const search = readPlay3DSharedSearch(sharedSettings, defaultSearch, twoParamObjectivePresets, twoParamSettings.count, domainWidth);
-  const { startupTrials } = search.settings;
-  const startup = startWithStartup && !sharedSettings && search.sampler === "tpe"
-    && Number.isInteger(startupTrials) && startupTrials > 0 && startupTrials < twoParamSettings.count;
-  const playback = startup
-    ? moveTwoParamPlayback(emptyTwoParamPlayback(), startupTrials, search.seed, search.mode,
-      { ...search.settings, objectivePreset: search.preset, constraintPreset: search.constraint })
-    : emptyTwoParamPlayback();
-  // Keep a compared Random run on the same startup step so the sparkline and Performance panel stay in sync.
-  const randomPlayback = startup && search.compare.includes("random")
-    ? moveTwoParamRandomPlayback(emptyTwoParamRandomPlayback(), startupTrials, search.seed, search.preset, search.constraint)
-    : emptyTwoParamRandomPlayback();
   return {
     sampler: search.sampler, compare: search.compare, mode: search.mode, seed: search.seed,
     objectivePreset: search.preset, constraintPreset: search.constraint, settings: search.settings,
     gpSettings: search.gpSettings, cmaEsSettings: search.cmaEsSettings, playbackSpeed: defaultPlaybackSpeed,
-    playback, cmaEsPlayback: emptyTwoParamCmaEsPlayback(), gpPlayback: emptyTwoParamGpPlayback(), randomPlayback,
   };
 }
 
@@ -67,12 +54,36 @@ function initialSnapshot(sharedSettings: URLSearchParams | null, startWithStartu
 // A retained snapshot takes precedence over shared settings and startup trials; callers must drop it for share links.
 // Startup trials apply only to the initial state; restarts and Reset return to trial 0.
 export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspection: (message: string) => void,
-  retained: Play3DSearchSnapshot | null = null, startWithStartup = false) {
-  const [initial] = useState(() => retained ?? initialSnapshot(sharedSettings, startWithStartup));
-  const [playback, setPlayback] = useState(initial.playback);
-  const [cmaEsPlayback, setCmaEsPlayback] = useState(initial.cmaEsPlayback);
-  const [gpPlayback, setGpPlayback] = useState(initial.gpPlayback);
-  const [randomPlayback, setRandomPlayback] = useState(initial.randomPlayback);
+  restore?: () => Play3DSearchSnapshot | null | undefined, startWithStartup = false) {
+  // Only settings are kept as defaults. Each history has a single live state slot.
+  const [initial] = useState(() => {
+    const saved = restore?.();
+    if (!saved) return initialSettings(sharedSettings);
+    const { playback, cmaEsPlayback, gpPlayback, randomPlayback, ...settings } = saved;
+    return settings;
+  });
+  const startup = startWithStartup && !sharedSettings && initial.sampler === "tpe"
+    && Number.isInteger(initial.settings.startupTrials) && initial.settings.startupTrials > 0
+    && initial.settings.startupTrials < twoParamSettings.count;
+  const [playback, setPlayback] = useState(() => {
+    const retained = restore?.();
+    if (retained) return retained.playback;
+    const { settings, seed, mode, objectivePreset, constraintPreset } = initial;
+    return startup
+      ? moveTwoParamPlayback(emptyTwoParamPlayback(), settings.startupTrials, seed, mode, { ...settings, objectivePreset, constraintPreset })
+      : emptyTwoParamPlayback();
+  });
+  const [cmaEsPlayback, setCmaEsPlayback] = useState(() => restore?.()?.cmaEsPlayback ?? emptyTwoParamCmaEsPlayback());
+  const [gpPlayback, setGpPlayback] = useState(() => restore?.()?.gpPlayback ?? emptyTwoParamGpPlayback());
+  const [randomPlayback, setRandomPlayback] = useState(() => {
+    const retained = restore?.();
+    if (retained) return retained.randomPlayback;
+    const { settings, seed, objectivePreset, constraintPreset, compare } = initial;
+    // Keep a compared Random run on the same startup step so the sparkline and Performance panel stay in sync.
+    return startup && compare.includes("random")
+      ? moveTwoParamRandomPlayback(emptyTwoParamRandomPlayback(), settings.startupTrials, seed, objectivePreset, constraintPreset)
+      : emptyTwoParamRandomPlayback();
+  });
   const [gpSettings, setGpSettings] = useState(initial.gpSettings);
   const [sampler, setSampler] = useState(initial.sampler);
   const [compare, setCompare] = useState(initial.compare);
@@ -82,14 +93,13 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
   const isGp = sampler === "gp";
   const isRandom = sampler === "random";
   const [seekTarget, setSeekTarget] = useState<number | null>(null);
-  const seekController = useRef<AbortController | null>(null);
+  const seekController = useSeekController();
   function cancelSeek() {
     seekController.current?.abort();
     seekController.current = null;
     setSeekTarget(null);
     setCmaEsDraft(null);
   }
-  useLayoutEffect(() => () => seekController.current?.abort(), []);
   useEffect(() => {
     if (seekTarget === null) return;
     function onEscape(event: KeyboardEvent) {
@@ -160,12 +170,7 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
     const trialsBySampler = { tpe: playback.trials, cmaes: cmaEsPlayback.trials, gp: gpPlayback.trials, random: randomPlayback.trials };
     return compare.map((id) => ({ id, trials: trialsBySampler[id].slice(0, step) }));
   }, [compare, playback.trials, cmaEsPlayback.trials, gpPlayback.trials, randomPlayback.trials, step]);
-  const moveTpe = useCallback((current: typeof playback, target: number) => moveTwoParamPlayback(current, target, seed, mode, searchSettings),
-    [seed, mode, searchSettings]);
-  const moveCmaEs = useCallback((current: typeof cmaEsPlayback, target: number) => moveTwoParamCmaEsPlayback(current, target, seed, cmaEsSettings, objectivePreset),
-    [seed, cmaEsSettings, objectivePreset]);
-  const moveRandom = useCallback((current: TwoParamRandomPlayback, target: number) => moveTwoParamRandomPlayback(current, target, seed, objectivePreset, constraintPreset),
-    [seed, objectivePreset, constraintPreset]);
+  const { moveTpe, moveCmaEs, moveRandom } = usePlaybackMoves(seed, mode, searchSettings, cmaEsSettings, objectivePreset, constraintPreset);
   const gpPreview = useRef<GpPreview<TwoParamTrial, TwoParamGpProposal> | undefined>(undefined);
   useEffect(() => {
     if (!playing || unsupported) return;
@@ -301,4 +306,22 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
       onSpeedChange: setPlaybackSpeed, onMove: moveTo, onToggle: toggle, disabled: unsupported,
     },
   };
+}
+
+// Keep long-lived callbacks outside the render scope that owns the histories.
+function useSeekController() {
+  const seekController = useRef<AbortController | null>(null);
+  useLayoutEffect(() => () => seekController.current?.abort(), []);
+  return seekController;
+}
+
+function usePlaybackMoves(seed: number, mode: DensityMode, searchSettings: TwoParamSearchSettings,
+  cmaEsSettings: TwoParamCmaEsSettings, objectivePreset: TwoParamObjectivePreset, constraintPreset: TwoParamConstraintPreset) {
+  const moveTpe = useCallback((current: TwoParamPlayback, target: number) => moveTwoParamPlayback(current, target, seed, mode, searchSettings),
+    [seed, mode, searchSettings]);
+  const moveCmaEs = useCallback((current: TwoParamCmaEsPlayback, target: number) => moveTwoParamCmaEsPlayback(current, target, seed, cmaEsSettings, objectivePreset),
+    [seed, cmaEsSettings, objectivePreset]);
+  const moveRandom = useCallback((current: TwoParamRandomPlayback, target: number) => moveTwoParamRandomPlayback(current, target, seed, objectivePreset, constraintPreset),
+    [seed, objectivePreset, constraintPreset]);
+  return { moveTpe, moveCmaEs, moveRandom };
 }
