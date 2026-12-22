@@ -371,7 +371,7 @@ export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
       </>}
     </svg>
       <div className="view-controls">
-        {!isTop && <label className="objective-height-control"><span className="objective-height-label">Objective height</span> <select aria-label="Objective height scale" value={heightScale} onChange={(event) => setHeightScale(event.target.value as ObjectiveHeightScale)}><option value="linear">Linear</option><option value="log">Log1p</option></select></label>}
+        {!isTop && <select className="objective-height-control" aria-label="Objective height scale" title="Objective height scale" value={heightScale} onChange={(event) => setHeightScale(event.target.value as ObjectiveHeightScale)}><option value="linear">z: Linear</option><option value="log">z: Log1p</option></select>}
         <span id="view-help" className="sr-only">{isTop ? "Hover or tap to inspect coordinates · + / − zoom · drag or use arrow keys to pan when zoomed" : "Drag to rotate · arrow keys rotate · + / − zoom"}</span>
         <div className="view-actions">
           <div className="view-mode-toggle" role="group" aria-label="View mode">

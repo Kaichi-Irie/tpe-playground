@@ -35,6 +35,9 @@ it("starts a sequential Play 3D search with no observations and a preview of its
   expect(html).not.toContain("Resample");
   expect(html).toContain("Performance");
   expect(html).toContain('aria-label="Objective height scale"');
+  expect(html).toContain(">z: Linear</option>");
+  expect(html).toContain(">z: Log1p</option>");
+  expect(html).not.toContain("objective-height-label");
   expect(html).toContain('aria-label="Reset view" title="Reset view"');
   expect(html).toMatch(/<div class="plot-tools"><div[^>]*aria-label="Play 3D plot layers".*<\/div><details class="scaling-play-3d">/);
   expect(html).toContain("Log1p");

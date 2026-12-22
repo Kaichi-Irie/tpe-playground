@@ -61,7 +61,7 @@ it("hides Random and shows the current objective and gap in the scoreboard", () 
 
 it("places comparison controls inside the panel when supplied", () => {
   const html = renderToStaticMarkup(<ProgressComparison trials={[]} randomOnly={false} seed={42} objectivePreset="multimodal" compare={[]} onCompareChange={() => {}} />);
-  expect(html).toContain('aria-label="Compare samplers"');
+  expect(html).toContain('aria-label="Samplers shown"');
   expect(html).toContain('class="compare-chip"');
   expect(html).not.toContain("Random search");
 });

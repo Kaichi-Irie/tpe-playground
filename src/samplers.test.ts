@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
-import { getSampler, samplerList, samplers, samplersForPage, supportsConstraints, type SamplerId } from "./samplers";
+import { comparePickerOptionsForPage, getSampler, samplerList, samplers, samplersForPage, supportsConstraints, type SamplerId } from "./samplers";
 
 it("lists samplers in display order for each supported page", () => {
+  expect(comparePickerOptionsForPage("play-2d").map(({ id }) => id)).toEqual(["tpe", "gp", "random"]);
+  expect(comparePickerOptionsForPage("play-3d").map(({ id }) => id)).toEqual(["tpe", "cmaes", "gp", "random"]);
   expect(samplerList).toEqual([samplers.tpe, samplers.cmaes, samplers.gp]);
   expect(samplersForPage("play-2d")).toEqual([samplers.tpe, samplers.gp]);
   expect(samplersForPage("play-3d")).toEqual([samplers.tpe, samplers.cmaes, samplers.gp]);
