@@ -9,7 +9,7 @@ import { emptyTwoParamGpPlayback, moveTwoParamGpPlayback, type TwoParamGpProposa
 import { constrainSettings } from "./searchSettings";
 import { readPlay3DSharedSearch, type SharedSearch } from "./shareSearch";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { twoParamDefaultModelSettings, twoParamObjectivePresets, emptyTwoParamPlayback, moveTwoParamPlayback, twoParamSettings, type DensityMode, type TwoParamObjectivePreset, type TwoParamModelSettings, type TwoParamTrial } from "./twoParamTpe";
+import { twoParamDefaultModelSettings, twoParamObjectivePresets, emptyTwoParamPlayback, moveTwoParamPlayback, twoParamSettings, type DensityMode, type TwoParamObjectivePreset, type TwoParamModelSettings, type TwoParamPlayback, type TwoParamTrial } from "./twoParamTpe";
 import { getCompareSampler, getSampler, type CompareSamplerId } from "./samplers";
 import { emptyTwoParamCmaEsPlayback, moveTwoParamCmaEsPlayback, type TwoParamCmaEsSettings, type TwoParamSampler } from "./twoParamCmaEs";
 
@@ -20,18 +20,47 @@ const defaultSearch: SharedSearch<TwoParamObjectivePreset> = {
   settings: { ...twoParamDefaultModelSettings, bandwidthRule: twoParamDefaultModelSettings.bandwidthRule ?? "constant" },
 };
 
+// Committed state that survives leaving Play 3D. Seeks, autoplay, and drafts are transient.
+export interface Play3DSearchSnapshot {
+  sampler: TwoParamSampler;
+  compare: CompareSamplerId[];
+  mode: DensityMode;
+  seed: number;
+  objectivePreset: TwoParamObjectivePreset;
+  constraintPreset: TwoParamConstraintPreset;
+  settings: TwoParamModelSettings;
+  gpSettings: GpSettings;
+  cmaEsSettings: TwoParamCmaEsSettings;
+  playbackSpeed: PlaybackSpeed;
+  playback: TwoParamPlayback;
+  cmaEsPlayback: TwoParamCmaEsPlayback;
+  gpPlayback: TwoParamGpPlayback;
+}
+type TwoParamCmaEsPlayback = ReturnType<typeof emptyTwoParamCmaEsPlayback>;
+type TwoParamGpPlayback = ReturnType<typeof emptyTwoParamGpPlayback>;
+
+function initialSnapshot(sharedSettings: URLSearchParams | null): Play3DSearchSnapshot {
+  const search = readPlay3DSharedSearch(sharedSettings, defaultSearch, twoParamObjectivePresets, twoParamSettings.count, domainWidth);
+  return {
+    sampler: search.sampler, compare: search.compare, mode: search.mode, seed: search.seed,
+    objectivePreset: search.preset, constraintPreset: search.constraint, settings: search.settings,
+    gpSettings: search.gpSettings, cmaEsSettings: search.cmaEsSettings, playbackSpeed: defaultPlaybackSpeed,
+    playback: emptyTwoParamPlayback(), cmaEsPlayback: emptyTwoParamCmaEsPlayback(), gpPlayback: emptyTwoParamGpPlayback(),
+  };
+}
+
 // Keep the three histories together so a cancelled seek cannot publish a partial comparison.
-export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspection: (message: string) => void) {
-  const [initialSearch] = useState(() => readPlay3DSharedSearch(
-    sharedSettings, defaultSearch, twoParamObjectivePresets, twoParamSettings.count, domainWidth,
-  ));
-  const [playback, setPlayback] = useState(emptyTwoParamPlayback);
-  const [cmaEsPlayback, setCmaEsPlayback] = useState(emptyTwoParamCmaEsPlayback);
-  const [gpPlayback, setGpPlayback] = useState(emptyTwoParamGpPlayback);
-  const [gpSettings, setGpSettings] = useState(initialSearch.gpSettings);
-  const [sampler, setSampler] = useState(initialSearch.sampler);
-  const [compare, setCompare] = useState(initialSearch.compare);
-  const [cmaEsSettings, setCmaEsSettings] = useState(initialSearch.cmaEsSettings);
+// A retained snapshot takes precedence over shared settings; callers must drop it for share links.
+export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspection: (message: string) => void,
+  retained: Play3DSearchSnapshot | null = null) {
+  const [initial] = useState(() => retained ?? initialSnapshot(sharedSettings));
+  const [playback, setPlayback] = useState(initial.playback);
+  const [cmaEsPlayback, setCmaEsPlayback] = useState(initial.cmaEsPlayback);
+  const [gpPlayback, setGpPlayback] = useState(initial.gpPlayback);
+  const [gpSettings, setGpSettings] = useState(initial.gpSettings);
+  const [sampler, setSampler] = useState(initial.sampler);
+  const [compare, setCompare] = useState(initial.compare);
+  const [cmaEsSettings, setCmaEsSettings] = useState(initial.cmaEsSettings);
   const [cmaEsDraft, setCmaEsDraft] = useState<TwoParamCmaEsSettings | null>(null);
   const isCmaEs = sampler === "cmaes";
   const isGp = sampler === "gp";
@@ -54,10 +83,10 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
   }, [seekTarget]);
-  const [mode, setMode] = useState(initialSearch.mode);
-  const [settings, setSettings] = useState<TwoParamModelSettings>(initialSearch.settings);
-  const [objectivePreset, setObjectivePreset] = useState(initialSearch.preset);
-  const [constraintPreset, setConstraintPreset] = useState(initialSearch.constraint);
+  const [mode, setMode] = useState(initial.mode);
+  const [settings, setSettings] = useState(initial.settings);
+  const [objectivePreset, setObjectivePreset] = useState(initial.objectivePreset);
+  const [constraintPreset, setConstraintPreset] = useState(initial.constraintPreset);
   const constrained = constraintPreset !== "none";
   const unsupported = !getSampler(sampler).supportsConstraints && constrained;
   const searchSettings = useMemo(() => ({ ...settings, objectivePreset, constraintPreset }), [settings, objectivePreset, constraintPreset]);
@@ -103,9 +132,9 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
     setGpPlayback(emptyTwoParamGpPlayback());
   }
 
-  const [seed, setSeed] = useState(initialSearch.seed);
+  const [seed, setSeed] = useState(initial.seed);
   const [playing, setPlaying] = useState(false);
-  const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(defaultPlaybackSpeed);
+  const [playbackSpeed, setPlaybackSpeed] = useState(initial.playbackSpeed);
   const activePlayback = isGp ? gpPlayback : isCmaEs ? cmaEsPlayback : playback;
   const step = activePlayback.trials.length;
   const complete = step === twoParamSettings.count;
@@ -233,8 +262,14 @@ export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspe
     setPlaying(!playing || complete);
   }
 
+  const snapshot = useMemo((): Play3DSearchSnapshot => ({
+    sampler, compare, mode, seed, objectivePreset, constraintPreset, settings, gpSettings, cmaEsSettings, playbackSpeed,
+    playback, cmaEsPlayback, gpPlayback,
+  }), [sampler, compare, mode, seed, objectivePreset, constraintPreset, settings, gpSettings, cmaEsSettings, playbackSpeed,
+    playback, cmaEsPlayback, gpPlayback]);
+
   return {
-    sampler, compare, mode, seed, objectivePreset, constraintPreset, settings, searchSettings, gpSettings, cmaEsSettings, cmaEsDraft,
+    snapshot, sampler, compare, mode, seed, objectivePreset, constraintPreset, settings, searchSettings, gpSettings, cmaEsSettings, cmaEsDraft,
     gpPreview, activePlayback, step, tpeStep: playback.trials.length, complete, unsupported, comparedTrials,
     changeSampler, changeCompare, changeConstraint, changeMode, changeObjective, newSeed,
     editTpeSettings, editGpSettings, editCmaEsSettings, cancelSeek,
