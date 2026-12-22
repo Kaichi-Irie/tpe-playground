@@ -1,3 +1,5 @@
+import { PerformanceSummary } from "./PerformanceSparkline";
+import { randomOneParamTrials } from "./randomBaseline";
 import { formatBest, gpRunLabel } from "./comparison";
 import { usePlotSize } from "./usePlotSize";
 import { PlaybackControls } from "./PlaybackControls";
@@ -81,7 +83,9 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
   const [gpVisible, setGpVisible] = useState({ objective: true, mean: true, band: true, observations: true, acquisition: true });
   const guide = usePlayGuide<HTMLDivElement>({ page: "play-2d", step, startupTrials, acquisitionVisible: visible.acquisition, seeking: seekTarget !== null }, active && !isGp && !overlays.suppressGuide);
   const guideAcquisition = guide.active === "acquisition";
-  const hasExtraCompare = compare.some((id) => id !== "random");
+  const showRandom = active && compare.includes("random") && trials.length > 0;
+  const randomTrials = useMemo(() => showRandom ? randomOneParamTrials(seed, objectivePreset) : [],
+    [showRandom, seed, objectivePreset]);
   const model = useMemo(() => buildOneParamView(tpeTrials, grid, priorWeight, tpeConfig),
     [tpeTrials, priorWeight, tpeConfig]);
   const proposal = useMemo(() => {
@@ -316,8 +320,8 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
         {objectivePicker}
       </ModelSettingsPanel>}
       <details className="performance-monitor" {...overlays.performance}>
-        <summary><span className="performance-caption">Best f(x) <strong title={bestValue}>{bestValue}</strong></span><span>Performance{hasExtraCompare && ` · vs ${compare.length}`} <span aria-hidden="true">⌄</span></span></summary>
-        <ProgressComparison trials={trials} proposals={isGp ? undefined : proposals} randomOnly={activeStartupTrials >= trialLimit} seed={seed}
+        <PerformanceSummary bestValue={bestValue} sampler={sampler} compare={compare} trials={active ? trials : []} comparedTrials={comparedTrials} randomTrials={randomTrials} />
+        <ProgressComparison baseline={randomTrials} trials={trials} proposals={isGp ? undefined : proposals} randomOnly={activeStartupTrials >= trialLimit} seed={seed}
           objectivePreset={objectivePreset} compare={compare} onCompareChange={changeCompare} onFocusSampler={focusSampler} onSeek={controls.onMove} active={overlays.performanceOpen} comparedTrials={comparedTrials} currentSampler={sampler} currentLabel={isGp ? gpRunLabel(gpProposals, gpSettings.startupTrials >= trialLimit) : undefined} />
       </details>
     </div>

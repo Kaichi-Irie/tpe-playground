@@ -1,3 +1,5 @@
+import { PerformanceSummary } from "./PerformanceSparkline";
+import { randomTwoParamTrials } from "./randomBaseline";
 import { formatBest } from "./comparison";
 import { domainWidth, usePlay3DSearch, type Play3DSearchSnapshot } from "./usePlay3DSearch";
 import { Play3DPlot, type Play3DCamera } from "./Play3DPlot";
@@ -82,7 +84,9 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
     changeCompare, newSeed, editGpSettings, editCmaEsSettings, cancelSeek,
   } = search;
   const seekTarget = controls.targetStep;
-  const hasExtraCompare = compare.some((id) => id !== "random");
+  const showRandom = !unsupported && compare.includes("random") && activePlayback.trials.length > 0;
+  const randomTrials = useMemo(() => showRandom ? randomTwoParamTrials(seed, objectivePreset, constraintPreset) : [],
+    [showRandom, seed, objectivePreset, constraintPreset]);
   const isCmaEs = sampler === "cmaes", isGp = sampler === "gp";
   const [constraintHint, setConstraintHint] = useState(false);
   const [constraintHintSeen, setConstraintHintSeen] = useState(() => {
@@ -309,8 +313,8 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
         </div>
     </ModelSettingsPanel>}
     <details className="performance-monitor" {...overlays.performance}>
-      <summary><span className="performance-caption">Best f(x) <strong title={bestValue}>{bestValue}</strong></span><span>Performance{hasExtraCompare && ` · vs ${compare.length}`} <span aria-hidden="true">⌄</span></span></summary>
-      {overlays.performanceOpen && <Play3DPerformance compare={compare} onCompareChange={changeCompare}
+      <PerformanceSummary bestValue={bestValue} sampler={sampler} compare={compare} trials={activePlayback.trials} comparedTrials={comparedTrials} randomTrials={randomTrials} />
+      {overlays.performanceOpen && <Play3DPerformance baseline={randomTrials} compare={compare} onCompareChange={changeCompare}
         onFocusSampler={changeSampler} onSeek={controls.onMove} comparedTrials={comparedTrials} trials={activePlayback.trials} proposals={activePlayback.proposals} seed={seed} objectivePreset={objectivePreset} constraintPreset={constraintPreset} mode={mode} settings={settings} sampler={sampler} cmaEsSettings={cmaEsSettings} gpSettings={gpSettings} />}
     </details>
   </section>;

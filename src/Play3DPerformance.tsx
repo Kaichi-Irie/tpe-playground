@@ -61,11 +61,12 @@ export function useFillingComparison(run: FillingRun | null, step: number) {
   return { trials, failed };
 }
 
-export const Play3DPerformance = memo(function Play3DPerformance({ trials, proposals, seed, objectivePreset, constraintPreset = "none", mode = "multivariate", settings = twoParamDefaultModelSettings, sampler = "tpe", gpSettings, comparedTrials, compare, onCompareChange, onFocusSampler, onSeek }: {
+export const Play3DPerformance = memo(function Play3DPerformance({ baseline, trials, proposals, seed, objectivePreset, constraintPreset = "none", mode = "multivariate", settings = twoParamDefaultModelSettings, sampler = "tpe", gpSettings, comparedTrials, compare, onCompareChange, onFocusSampler, onSeek }: {
   onFocusSampler?: (id: SamplerId) => void;
   onSeek?: (trial: number) => void;
   compare?: readonly CompareSamplerId[];
   onCompareChange?: (next: CompareSamplerId[]) => void;
+  baseline?: readonly TwoParamTrial[];
   trials: readonly TwoParamTrial[];
   proposals: readonly (TwoParamPlayback["proposals"][number] | TwoParamCmaEsProposal | TwoParamGpProposal)[];
   seed: number;
@@ -83,8 +84,8 @@ export const Play3DPerformance = memo(function Play3DPerformance({ trials, propo
   const minimum = useMemo(() => unsupported ? 0 : findTwoParamObjectiveMinimum(objectivePreset, constraintPreset), [unsupported, objectivePreset, constraintPreset]);
   const showRandom = compare?.includes("random") ?? true;
   const randomTrials = useMemo(() => unsupported || !showRandom ? []
-    : asMetricTrials(randomTwoParamTrials(seed, objectivePreset, constraintPreset)),
-  [unsupported, showRandom, seed, objectivePreset, constraintPreset]);
+    : asMetricTrials(baseline ?? randomTwoParamTrials(seed, objectivePreset, constraintPreset)),
+  [unsupported, showRandom, baseline, seed, objectivePreset, constraintPreset]);
   const { bandwidth, bandwidthRule = "constant", gamma, weights, priorWeight, startupTrials, candidates, infeasibleFilling: filling = true } = settings;
   const alternate = useMemo(() => constraintPreset === "none" || unsupported ? null : {
     seed, mode, settings: {
