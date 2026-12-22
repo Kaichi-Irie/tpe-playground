@@ -1,9 +1,10 @@
 import { applyOptunaGpPreset, gpDefaults } from "./gpSettings";
 import { describe, expect, it } from "vitest";
 import { createShareUrl, labHashForStage, readRoute, readSharedSearch, readPlay2DSharedSearch, readPlay3DSharedSearch, type SharedSearch } from "./shareSearch";
-import { applyOptunaPreset, bandwidthRange, candidateCounts, gammaRange, priorWeights, startupTrialCounts, weightOptions } from "./searchSettings";
+import { applyOptunaPreset, bandwidthRange, candidateCounts, gammaRange, priorWeights, startupTrialCounts, weightOptions, type ModelSettings } from "./searchSettings";
 import { objectivePresets, type ObjectivePreset } from "./objectives";
 import { defaults, prior, runSearch, searchDefaults, trialLimit } from "./oneParamTpe";
+import { movePlayback, emptyPlayback } from "./playback";
 import { twoParamDefaultModelSettings, emptyTwoParamPlayback, moveTwoParamPlayback, twoParamObjectivePresets, twoParamSettings, type TwoParamObjectivePreset } from "./twoParamTpe";
 import { optunaCmaEsPreset, twoParamCmaEsDefaults } from "./twoParamCmaEs";
 
@@ -381,4 +382,123 @@ it("round-trips the Play 3D Optuna GP preset and defaults invalid GP settings", 
   expect(decodePlay3D(readRoute(hash).share).gpSettings).toEqual(gpSettings);
   expect(decodePlay3D(new URLSearchParams("sampler=gp&kernel=invalid&ls=42&startupTrials=201")).gpSettings).toEqual(gpDefaults);
   expect(decodePlay3D(new URLSearchParams("sampler=unknown&acq=ei")).sampler).toBe("tpe");
+});
+
+describe("ignored replay parameters", () => {
+  const decode2D = (params: URLSearchParams | null) => readPlay2DSharedSearch(params, play2DDefaults, objectivePresets, trialLimit, 10);
+  const replays = ["replay=1.AAAAQUJDRA_-AAAAQUJDRA_-", "replay=1.incomplete", "replay=", "replay=1.a&replay=1.b"];
+
+  it.each(replays)("opens Play 2D settings and ignores %s", (replay) => {
+    const route = readRoute(`#play-2d?sampler=gp&seed=25&preset=boundary&gp=optuna&compare=tpe&${replay}`);
+    expect(route.page).toBe("play-2d");
+    expect(decode2D(route.share)).toEqual({
+      ...play2DDefaults, seed: 25, preset: "boundary", sampler: "gp", gpSettings: applyOptunaGpPreset(gpDefaults), compare: ["tpe"],
+    });
+    const legacy = readRoute(`${new URL(legacyPlay2DUrl).hash}&${replay}`).share;
+    expect(decode2D(legacy)).toEqual(decode2D(readRoute(new URL(legacyPlay2DUrl).hash).share));
+  });
+
+  it.each(replays)("opens Play 3D settings and ignores %s", (replay) => {
+    const route = readRoute(`${new URL(legacyConstrainedPlay3DUrl).hash}&compare=none&${replay}`);
+    expect(route.page).toBe("play-3d");
+    expect(decodePlay3D(route.share)).toStrictEqual({
+      ...legacySamplerDefaults, seed: 17, preset: "quadratic", mode: "multivariate", constraint: "band", compare: [],
+      settings: {
+        gamma: 0.3, bandwidth: 0.55, bandwidthRule: "constant", weights: "recency",
+        priorWeight: 0, startupTrials: 2, candidates: 4, infeasibleFilling: false,
+      },
+    });
+    const unconstrained = readRoute(`${new URL(legacyPlay3DUrl).hash}&compare=cmaes,gp,random&${replay}`).share;
+    expect(decodePlay3D(unconstrained)).toMatchObject({ seed: 99, preset: "rosenbrock", mode: "univariate", constraint: "none", compare: ["cmaes", "gp", "random"] });
+    const cmaEs = readRoute(`#play-3d?sampler=cmaes&seed=7&preset=quadratic&cmaes=optuna&${replay}`).share;
+    expect(decodePlay3D(cmaEs)).toMatchObject({ seed: 7, preset: "quadratic", sampler: "cmaes", cmaEsSettings: optunaCmaEsPreset });
+  });
+
+  it.each([["#play-2d", "play-2d"], ["#play-3d", "play-3d"]] as const)("falls back to default settings for %s with only a replay", (hash, page) => {
+    const route = readRoute(`${hash}?replay=1.abc`);
+    expect(route.page).toBe(page);
+    expect(route.share).not.toBeNull();
+    if (page === "play-2d") {
+      expect(decode2D(route.share)).toEqual({ ...play2DDefaults, sampler: "tpe", gpSettings: gpDefaults, compare: ["random"] });
+    } else {
+      expect(decodePlay3D(route.share)).toStrictEqual({ ...play3DDefaults, ...legacySamplerDefaults, mode: "multivariate", constraint: "none" });
+    }
+  });
+
+  it("creates a settings-only link from an old replay URL", () => {
+    const replayUrl = `https://example.org/tpe-playground/?extra=1#play-3d?preset=quadratic&gamma=0.1&replay=1.${"A".repeat(20000)}`;
+    const shared = decodePlay3D(readRoute(new URL(replayUrl).hash).share);
+    const url = createShareUrl(replayUrl, { page: "play-3d", preset: shared.preset, mode: shared.mode, constraint: shared.constraint, settings: shared.settings, compare: shared.compare }, shared.seed);
+    expect(url).toBe(`https://example.org/tpe-playground/#play-3d?seed=${shared.seed}&preset=quadratic&gamma=0.10&bandwidth=0.65&bandwidthRule=constant&weights=uniform&priorWeight=1&startupTrials=10&candidates=24&mode=multivariate`);
+    expect(url).not.toMatch(/replay=|extra=/);
+  });
+});
+
+describe("share links after a mid-run setting change", () => {
+  const settings2D = { ...play2DDefaults.settings, gamma: 0.25, startupTrials: 5 };
+  const settings3D = { ...play3DDefaults.settings, gamma: 0.25, startupTrials: 5, infeasibleFilling: true };
+
+  it("shares the latest Play 2D γ independently of trial history and restarts at trial zero", () => {
+    const seed = 11;
+    const preset = "boundary" as const;
+    const latest = { ...settings2D, gamma: 0.1 };
+    const config = (settings: typeof play2DDefaults.settings) => ({ ...settings, objectivePreset: preset });
+    const atTwenty = movePlayback(emptyPlayback(), 20, seed, settings2D.priorWeight, config(settings2D));
+    const atFifty = movePlayback(atTwenty, 50, seed, latest.priorWeight, config(latest));
+    expect(atFifty.trials).toHaveLength(50);
+    expect(atFifty.proposals[19].trace.config.gamma).toBe(0.25);
+    expect(atFifty.proposals[20].trace.config.gamma).toBe(0.1);
+
+    const experiment = { page: "play-2d", preset, settings: latest, compare: ["gp", "random"] } as const;
+    const histories = [emptyPlayback(), atTwenty, atFifty];
+    expect(histories.map(({ trials }) => trials.length)).toEqual([0, 20, 50]);
+    const urls = histories.map(() => createShareUrl(pageUrl, experiment, seed));
+    expect(new Set(urls).size).toBe(1);
+    expect(urls[0]).not.toContain("replay=");
+
+    const route = readRoute(new URL(urls[0]).hash);
+    expect(route.page).toBe("play-2d");
+    const shared = readPlay2DSharedSearch(route.share, play2DDefaults, objectivePresets, trialLimit, 10);
+    expect(shared).toEqual({ seed, preset, settings: latest, sampler: "tpe", gpSettings: gpDefaults, compare: ["gp", "random"] });
+    const fresh = emptyPlayback();
+    expect(fresh.trials).toHaveLength(0);
+    const replayed = movePlayback(fresh, 50, shared.seed, shared.settings.priorWeight, config(shared.settings));
+    const tpe = replayed.proposals.filter((proposal) => proposal.method === "tpe");
+    expect(replayed.proposals[latest.startupTrials].method).toBe("tpe");
+    expect(tpe.every((proposal) => proposal.trace.config.gamma === 0.1)).toBe(true);
+    expect(replayed).toEqual(movePlayback(emptyPlayback(), 50, seed, latest.priorWeight, config(latest)));
+  });
+
+  it("shares the latest Play 3D γ independently of trial history and restarts at trial zero", () => {
+    const seed = 17;
+    const preset = "quadratic" as const;
+    const mode = "univariate" as const;
+    const constraint = "disk" as const;
+    const latest = { ...settings3D, gamma: 0.1 };
+    const config = (settings: ModelSettings) => ({ ...settings, objectivePreset: preset, constraintPreset: constraint });
+    const atTwenty = moveTwoParamPlayback(emptyTwoParamPlayback(), 20, seed, mode, config(settings3D));
+    const atFifty = moveTwoParamPlayback(atTwenty, 50, seed, mode, config(latest));
+    expect(atFifty.trials).toHaveLength(50);
+    expect(atFifty.proposals[19].trace.config.gamma).toBe(0.25);
+    expect(atFifty.proposals[20].trace.config.gamma).toBe(0.1);
+
+    const experiment = { page: "play-3d", preset, mode, constraint, settings: latest, compare: [] } as const;
+    const histories = [emptyTwoParamPlayback(), atTwenty, atFifty];
+    expect(histories.map(({ trials }) => trials.length)).toEqual([0, 20, 50]);
+    const urls = histories.map(() => createShareUrl(pageUrl, experiment, seed));
+    expect(new Set(urls).size).toBe(1);
+    expect(urls[0]).not.toContain("replay=");
+
+    const route = readRoute(new URL(urls[0]).hash);
+    expect(route.page).toBe("play-3d");
+    const shared = decodePlay3D(route.share);
+    expect(shared).toMatchObject({ seed, preset, mode, constraint, settings: latest, sampler: "tpe", compare: [] });
+    const fresh = emptyTwoParamPlayback();
+    expect(fresh.trials).toHaveLength(0);
+    const replayed = moveTwoParamPlayback(fresh, 50, shared.seed, shared.mode, config(shared.settings));
+    const tpe = replayed.proposals.filter((proposal) => proposal.method === "tpe");
+    expect(tpe.length).toBeGreaterThan(0);
+    expect(tpe.every((proposal) => proposal.trace.config.gamma === 0.1)).toBe(true);
+    expect(replayed).toEqual(moveTwoParamPlayback(emptyTwoParamPlayback(), 50, seed, mode, config(latest)));
+  });
 });

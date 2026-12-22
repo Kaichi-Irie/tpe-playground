@@ -843,8 +843,9 @@ header { height: 64px; padding: 10px 0; border: 0; }
 .settings-dialog-footer .settings-reset,
 .share-search-button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 .settings-dialog-footer button { white-space: nowrap; }
-/* Keep the settings footer actions on one row on small phones. */
+/* Keep Reset, Optuna preset and Share on one row down to 360px-wide phones. */
 @media (max-width: 420px) {
+  .share-search-link-word { display: none; }
   .settings-dialog-footer { gap: 6px; }
   .settings-dialog-footer button { padding-inline: 10px; }
 }
@@ -859,16 +860,10 @@ header { height: 64px; padding: 10px 0; border: 0; }
 .settings-dialog-footer .settings-preset-action { gap: 0; }
 .settings-dialog-footer .settings-preset-action .help-trigger { width: 28px; height: 44px; padding: 0; border-color: transparent; }
 .settings-preset-action .help-content { top: auto; bottom: 100%; left: 16px; right: 16px; width: auto; }
-.share-links { min-width: 0; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
-.share-links p, .settings-impact { margin: 0 0 8px; color: var(--muted); font-size: var(--type-sm); line-height: 1.5; }
-.share-links-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.share-search-button { padding: 6px 12px; min-height: 40px; border: 1px solid var(--border); border-radius: 6px; background: var(--control); color: var(--text); font-size: var(--type-md); }
-.share-search-button:disabled { opacity: .5; cursor: default; }
-.share-search-button:hover:not(:disabled) { background: var(--hover); }
-.share-links a { color: var(--accent); font-size: var(--type-sm); }
-.share-links .share-search-status:not(:empty) { display: block; margin-top: 8px; }
+.settings-impact { margin: 0 0 8px; color: var(--muted); font-size: var(--type-sm); line-height: 1.5; }
 .share-search-status { color: var(--muted); font-size: var(--type-md); }
-.share-links input.share-search-url { width: 100%; min-width: 0; min-height: 44px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--control); color: var(--text); font-size: 16px; }
+.share-search-status, .share-search-url { order: -1; flex: 0 0 100%; }
+.settings-dialog-footer input.share-search-url { width: 100%; min-width: 0; min-height: 44px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--control); color: var(--text); font-size: 16px; }
 .visual-workspace .live-model-controls { flex: 0 0 auto; margin-left: auto; }
 @media (max-width: 700px) {
   .settings-dialog { max-height: calc(100dvh - 24px); }
@@ -941,12 +936,9 @@ main > header.app-header { height: 56px; padding: 4px 0; gap: 16px; flex-wrap: n
 .app-brand { flex-shrink: 0; margin: 0; font-size: var(--type-lg); line-height: 1; }
 .app-brand a { display: flex; align-items: center; gap: 9px; min-height: 44px; text-decoration: none; color: var(--text); white-space: nowrap; }
 .app-tabs { display: flex; align-items: center; gap: 4px; }
-.app-tabs a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 10px; color: var(--muted); text-decoration: none; font-size: var(--type-md); border-bottom: 2px solid transparent; }
+.app-tabs a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 10px; color: var(--muted); text-decoration: none; font-size: var(--type-md); white-space: nowrap; border-bottom: 2px solid transparent; }
 .app-tabs a[aria-current="page"] { color: var(--accent); border-color: currentColor; }
 .app-tabs a:hover, .page-picker-menu a:hover { color: var(--accent); background: var(--surface-muted); }
-.app-tabs a:has(.page-inputs) { flex-direction: column; line-height: 1.25; white-space: nowrap; }
-.page-inputs { font-size: var(--type-xs); }
-.page-picker-menu .page-inputs { margin-left: auto; padding: 0 6px; }
 .app-tabs .page-check { display: none; }
 .app-actions { display: flex; align-items: center; flex-shrink: 0; gap: 4px; margin-left: auto; }
 .lab-header-actions:empty { display: none; }

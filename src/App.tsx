@@ -1,4 +1,3 @@
-import { ReplayPage } from "./ReplayView";
 import { TopBar } from "./TopBar";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ChunkLoadComplete } from "./chunkReload";
@@ -21,12 +20,9 @@ function initialTheme(): boolean {
 export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
   const [route, setRoute] = useState(() => {
     const start = initialRoute ?? readRoute(typeof window === "undefined" ? "" : window.location.hash);
-    return { ...start, visit: 0, navigation: 0, visited2D: start.page === "play-2d" && !start.share?.has("replay"), retained: null as Play3DSession | null };
+    return { ...start, visit: 0, navigation: 0, visited2D: start.page === "play-2d", retained: null as Play3DSession | null };
   });
   const { page } = route;
-  const replay = (page === "play-2d" || page === "play-3d") && route.share?.has("replay")
-    ? <ReplayPage key={route.visit} page={page} params={route.share} /> : null;
-  const active2D = page === "play-2d" && !replay;
   // Keep the Lab mounted after the first visit so its stage, progress, and settings survive tab switches.
   const [labVisited, setLabVisited] = useState(page === "lab");
   useEffect(() => { if (page === "lab") setLabVisited(true); }, [page]);
@@ -40,7 +36,7 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
     setRoute((current) => ({
       ...next,
       retained,
-      visited2D: current.visited2D || (next.page === "play-2d" && !next.share?.has("replay")),
+      visited2D: current.visited2D || next.page === "play-2d",
       visit: current.page === next.page && !next.share ? current.visit : current.visit + 1,
       // Play 2D also pauses on hash changes that keep the same page and visit.
       navigation: current.navigation + 1,
@@ -66,9 +62,10 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
       <ErrorBoundary routeKey={`${page}:${route.visit}`} onError={() => { setLabVisited(false); play3DSession.current = null; }}>
       {(labVisited || page === "lab") && <div hidden={page !== "lab"} className="lab-page"><Suspense fallback={<p>Loading explanation…</p>}><StepExplanation visible={page === "lab"} initialStage={route.page === "lab" ? route.labStage : undefined} stageNavigation={route.navigation} algorithmContainer={page === "lab" ? algorithmContainer : null} />{page === "lab" && <ChunkLoadComplete />}</Suspense></div>}
       <div hidden={page === "about" || page === "lab"} className="play-page">
-      {replay}
-      {!replay && page === "play-3d" && <Play3D key={route.visit} sharedSettings={route.share} retained={route.retained} onRetain={retainPlay3D} />}
-      {route.visited2D && <Play2D active={active2D} hidden={!active2D} sharedSettings={active2D ? route.share : null}
+      {/* Only a new default visit opens after the startup trials; settings links and retained sessions (even at trial 0) do not. */}
+      {page === "play-3d" && <Play3D key={route.visit} sharedSettings={route.share} retained={route.retained}
+        startWithStartup={!route.share && !route.retained} onRetain={retainPlay3D} />}
+      {route.visited2D && <Play2D active={page === "play-2d"} hidden={page !== "play-2d"} sharedSettings={page === "play-2d" ? route.share : null}
         visit={route.visit} navigation={route.navigation} />}
       </div>
       <article hidden={page !== "about"} className="about-page" aria-label="About">
@@ -106,7 +103,7 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
           <li><strong><a href={playPageHrefs["play-2d"]}>Play 2D</a>.</strong> Run TPE or GP on one-dimensional objectives. Watch the densities or posterior uncertainty evolve and compare the samplers with each other and with random search.</li>
           <li><strong><a href={playPageHrefs["play-3d"]}>Play 3D</a>.</strong> Run TPE, GP, or CMA-ES on two-dimensional surfaces. Compare multivariate and univariate TPE, add a constraint to TPE, and compare search progress side by side.</li>
         </ul>
-        <p>Use <strong>Settings → Copy settings</strong> to start a fresh search at trial zero with the same primary sampler settings. <strong>Copy replay</strong> lets someone inspect the evaluated points and selected comparisons, including observations made before you changed settings.</p>
+        <p>In Play 2D and Play 3D, <strong>Settings → Share link</strong> copies a URL that opens the objective, sampler, seed, current settings, comparison selection, and any constraint at trial zero.</p>
         <section className="references" aria-labelledby="references-heading">
           <h2 id="references-heading">References</h2>
           <ol>

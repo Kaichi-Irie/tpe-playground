@@ -4,17 +4,14 @@
 
 [![TPE Playground banner with the mascot tippy beside blue and orange density surfaces and a contour plot](public/social-card.png)](https://kaichi-irie.github.io/tpe-playground/)
 
-Explore how black-box optimizers choose their next point. Play 3D opens with two inputs. Select **Try 10 trials** to evaluate the initial random points, then inspect TPE’s first proposal. You can also step through the search from trial zero. All simulations run in your browser.
+Explore how black-box optimizers choose their next point. Play 3D opens paused after 10 startup evaluations, so you can inspect the observations, Good/Bad density surfaces, and TPE’s first proposal right away. Use Reset or a settings link to start from trial zero. All simulations run in your browser.
 
 - [Watch four samplers race](https://kaichi-irie.github.io/tpe-playground/#play-3d?seed=42&preset=multimodal&compare=cmaes,gp,random). Open Performance and compare TPE, GP, CMA-ES and Random at trials 20 and 21.
 - [Find a feasible point](https://kaichi-irie.github.io/tpe-playground/#play-3d?seed=42&preset=multimodal&constraint=disk). See how TPE searches when only a small disk is feasible.
 - [Follow one decision in Lab](https://kaichi-irie.github.io/tpe-playground/#lab). See how the Tree-structured Parzen Estimator (TPE) splits observations and uses two densities to propose a point.
 - [Explore one input in Play 2D](https://kaichi-irie.github.io/tpe-playground/#play-2d). Compare TPE and GP with random search.
 
-## Share a search
-
-- **Settings → Copy settings** opens the objective, seed, primary sampler settings, comparison selection and any constraint at trial zero. Settings links made with v1.0.0 or later keep working in future versions.
-- **Settings → Copy replay** records the evaluated points for the active sampler and selected comparisons. Scrub or replay the run without discarding later observations. The link contains the coordinates, so share the full URL. A 200-trial, four-sampler replay can exceed 17,000 characters and some messaging apps may truncate it.
+In Play 2D and Play 3D, **Settings → Share link** opens the objective, seed, primary sampler settings, comparison selection and any constraint at trial zero. Links made with v1.0.0 or later keep working in future versions.
 
 ## Future work
 

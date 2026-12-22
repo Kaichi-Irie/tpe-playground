@@ -2,26 +2,26 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import Play3D, { type Play3DSession } from "./Play3D";
 import { usePlay3DSearch, type Play3DSearchSnapshot } from "./usePlay3DSearch";
-import { moveTwoParamPlayback, twoParamSettings } from "./twoParamTpe";
+import { emptyTwoParamPlayback, moveTwoParamPlayback, proposeTwoParamTrial, twoParamSettings, type TwoParamPlayback } from "./twoParamTpe";
 
-function captureSearch(sharedSettings: URLSearchParams | null, retained: Play3DSearchSnapshot | null = null) {
+function captureSearch(sharedSettings: URLSearchParams | null, retained: Play3DSearchSnapshot | null = null, startWithStartup = false) {
   let search: ReturnType<typeof usePlay3DSearch> | undefined;
   function Probe() {
-    search = usePlay3DSearch(sharedSettings, () => {}, retained);
+    search = usePlay3DSearch(sharedSettings, () => {}, retained, startWithStartup);
     return null;
   }
   renderToStaticMarkup(<Probe />);
   return search!;
 }
 
-function retainedSession(): Play3DSession {
+function retainedSession(step = 12): Play3DSession {
   const fresh = captureSearch(null).snapshot;
   const settings = { ...fresh.settings, gamma: 0.2 };
   const searchSettings = { ...settings, objectivePreset: "quadratic" as const, constraintPreset: "none" as const };
   return {
     search: {
       ...fresh, seed: 7, objectivePreset: "quadratic", mode: "univariate", settings, compare: ["random", "cmaes"], playbackSpeed: 4,
-      playback: moveTwoParamPlayback(fresh.playback, 12, 7, "univariate", searchSettings),
+      playback: moveTwoParamPlayback(emptyTwoParamPlayback(), step, 7, "univariate", searchSettings),
     },
     viewMode: "top",
     visible: { objective: true, good: false, bad: true, observations: true, candidates: false, acquisition: true },
@@ -29,6 +29,57 @@ function retainedSession(): Play3DSession {
     cmaEsVisible: { objective: true, ellipse: true, generation: true, meanPath: true, observations: true },
   };
 }
+
+it("opens a default visit paused after the startup trials, matching sequential manual steps", () => {
+  const initial = captureSearch(null, null, true);
+  const { searchSettings } = initial;
+  expect(initial.snapshot).toMatchObject({ sampler: "tpe", seed: 42, objectivePreset: "multimodal", mode: "multivariate", compare: ["random"] });
+  expect(searchSettings.startupTrials).toBe(10);
+  expect(initial.step).toBe(10);
+  expect(initial.controls).toMatchObject({ playing: false, targetStep: null });
+
+  let manual: TwoParamPlayback = emptyTwoParamPlayback();
+  for (let next = 1; next <= 10; next++) manual = moveTwoParamPlayback(manual, next, 42, "multivariate", searchSettings);
+  expect(initial.snapshot.playback).toEqual(manual);
+
+  // The previewed trial-11 TPE proposal is the trial evaluated by the next step.
+  const proposal = proposeTwoParamTrial(initial.snapshot.playback.trials, 42, "multivariate", searchSettings);
+  expect(proposal.method).toBe("tpe");
+  const advanced = moveTwoParamPlayback(initial.snapshot.playback, 11, 42, "multivariate", searchSettings);
+  expect(advanced.trials[10]).toMatchObject({ id: 11, x1: proposal.x1, x2: proposal.x2 });
+  expect(advanced).toEqual(moveTwoParamPlayback(manual, 11, 42, "multivariate", searchSettings));
+
+  const manualAt10: Play3DSession = {
+    search: { ...captureSearch(null).snapshot, playback: manual },
+    viewMode: "3d",
+    visible: { objective: true, good: true, bad: true, observations: true, candidates: true, acquisition: false },
+    gpVisible: { objective: true, mean: true, uncertainty: true, observations: true, acquisition: false },
+    cmaEsVisible: { objective: true, ellipse: true, generation: true, meanPath: true, observations: true },
+  };
+  const html = renderToStaticMarkup(<Play3D />);
+  expect(html).toEqual(renderToStaticMarkup(<Play3D retained={manualAt10} />));
+  expect(html).toContain('title="Viewing TPE · Comparing with Random"');
+  expect(html).toContain('stroke="var(--sampler-random)"');
+});
+
+it("restores a retained run at trial zero without reapplying the startup trials", () => {
+  const zeroRetained = retainedSession(0);
+  expect(zeroRetained.search.playback.trials).toHaveLength(0);
+  const restored = captureSearch(null, zeroRetained.search, true);
+  expect(restored.step).toBe(0);
+  expect(restored.snapshot).toEqual(zeroRetained.search);
+
+  const html = renderToStaticMarkup(<Play3D retained={zeroRetained} />);
+  expect(html).toContain(`aria-label="Trial 0 / ${twoParamSettings.count}"`);
+  expect(html).toContain("Try 10 trials");
+  expect(html).not.toContain('class="observation-target-play-3d');
+});
+
+it.each([10, 12])("restores a retained run at its own trial %i", (step) => {
+  const retained = retainedSession(step);
+  expect(captureSearch(null, retained.search, true).step).toBe(step);
+  expect(renderToStaticMarkup(<Play3D retained={retained} />)).toContain(`aria-label="Trial ${step} / ${twoParamSettings.count}"`);
+});
 
 it("snapshots the committed Play 3D search and restores it without transient seek state", () => {
   const fresh = captureSearch(new URLSearchParams("sampler=gp&seed=3&compare=tpe"));

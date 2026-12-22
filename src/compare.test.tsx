@@ -538,7 +538,7 @@ describe("Compare in Play", () => {
   });
 
   describe("3D GP worker seeking", () => {
-    const play3D = () => renderStatefully(() => Play3D({ initialViewMode: "top" }));
+    const play3D = () => renderStatefully(() => Play3D({ initialViewMode: "top", startWithStartup: false }));
     const history = (render: ReturnType<typeof play3D>) => {
       const tree = render();
       const { comparedTrials } = propsOf(tree, Play3DPerformance);
