@@ -7,7 +7,6 @@ interface Props {
   sampler: SamplerId;
   trials: readonly AnyTrial[];
   comparedTrials: readonly { id: SamplerId; trials: readonly AnyTrial[] }[];
-  randomTrials?: readonly AnyTrial[];
 }
 
 export function PerformanceSummary({ bestValue, compare, ...runs }: Props & {
@@ -24,7 +23,7 @@ export function PerformanceSummary({ bestValue, compare, ...runs }: Props & {
   </summary>;
 }
 
-export function PerformanceSparkline({ sampler, trials, comparedTrials, randomTrials = [] }: Props) {
+export function PerformanceSparkline({ sampler, trials, comparedTrials }: Props) {
   const history = (run: readonly AnyTrial[]) => {
     let best: number | undefined;
     return run.slice(0, trials.length).map((trial) => {
@@ -37,8 +36,6 @@ export function PerformanceSparkline({ sampler, trials, comparedTrials, randomTr
   };
   const runs: { id: SamplerId; values: (number | undefined)[] }[] = [
     ...comparedTrials.map((run) => ({ id: run.id, values: history(run.trials) })),
-    ...(randomTrials.length > 0 && sampler !== "random" && !comparedTrials.some(({ id }) => id === "random")
-      ? [{ id: "random" as const, values: history(randomTrials) }] : []),
     { id: sampler, values: history(trials) },
   ];
   const values = runs.flatMap((run) => run.values.filter((value): value is number => value !== undefined));

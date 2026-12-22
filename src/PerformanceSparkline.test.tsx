@@ -5,7 +5,7 @@ import type { SamplerId } from "./samplers";
 import type { TwoParamTrial } from "./twoParamProblem";
 
 const trial = (id: number, value: number, violation = 0): TwoParamTrial => ({ id, x1: 0, x2: 0, value, constraints: [], violation });
-const render = (trials: TwoParamTrial[], comparedTrials: { id: SamplerId; trials: TwoParamTrial[] }[] = [], randomTrials: TwoParamTrial[] = [], sampler: SamplerId = "tpe") => renderToStaticMarkup(<PerformanceSparkline sampler={sampler} trials={trials} comparedTrials={comparedTrials} randomTrials={randomTrials} />);
+const render = (trials: TwoParamTrial[], comparedTrials: { id: SamplerId; trials: TwoParamTrial[] }[] = [], sampler: SamplerId = "tpe") => renderToStaticMarkup(<PerformanceSparkline sampler={sampler} trials={trials} comparedTrials={comparedTrials} />);
 const strokes = (html: string) => [...html.matchAll(/stroke="var\((--sampler-[a-z]+)\)"/g)].map(([, token]) => token);
 
 describe("PerformanceSparkline", () => {
@@ -13,24 +13,16 @@ describe("PerformanceSparkline", () => {
     const html = render([trial(1, 1, 1), trial(2, 4), trial(3, 0, 1), trial(4, 2)]);
     expect(html).toContain('d="M 26 2 H 50 V 2 H 74 V 24"');
   });
-  it("clamps comparison and random histories to the active count", () => {
-    const html = render([trial(1, 4), trial(2, 3)], [{ id: "gp", trials: [trial(1, 5), trial(2, 2), trial(3, -100)] }], [trial(1, 6), trial(2, 1), trial(3, -200)]);
-    expect(html).toContain('stroke-dasharray="3 2"');
-    expect(html).toContain('d="M 2 2 H 74 V 24"');
-    expect(html.indexOf("--sampler-random")).toBeLessThan(html.indexOf("--sampler-tpe"));
-  });
   it("dashes Random passed as a compared run and paints it before the focused sampler", () => {
     const random = [trial(1, 6), trial(2, 1), trial(3, -200)];
     const html = render([trial(1, 4), trial(2, 3)], [{ id: "gp", trials: [trial(1, 5), trial(2, 2)] }, { id: "random", trials: random }]);
     expect(strokes(html)).toEqual(["--sampler-gp", "--sampler-random", "--sampler-tpe"]);
     expect(html.match(/stroke-dasharray="3 2"/g)).toHaveLength(1);
     expect(html).toMatch(/d="M 2 2 H 74 V 24" fill="none" stroke="var\(--sampler-random\)"[^>]*stroke-dasharray="3 2"/);
-    // The legacy prop never duplicates a compared Random run.
-    expect(strokes(render([trial(1, 4), trial(2, 3)], [{ id: "random", trials: random }], random))).toEqual(["--sampler-random", "--sampler-tpe"]);
   });
   it("draws a focused Random run solid without a duplicate baseline", () => {
     const random = [trial(1, 6), trial(2, 1)];
-    const html = render(random, [{ id: "tpe", trials: [trial(1, 4), trial(2, 3)] }], random, "random");
+    const html = render(random, [{ id: "tpe", trials: [trial(1, 4), trial(2, 3)] }], "random");
     expect(strokes(html)).toEqual(["--sampler-tpe", "--sampler-random"]);
     expect(html).not.toContain("stroke-dasharray");
   });

@@ -1,9 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
+import { renderStatefully, findElements, propsOf, clickButton } from "./testRender";
 import { ComparePicker } from "./ComparePicker";
-import { ProgressPlot, inspectionInvalidated, trialAtFraction } from "./ProgressPlot";
-import { ComparisonPanel, ProgressComparison } from "./ProgressComparison";
+import { ProgressComparison } from "./ProgressComparison";
 import { Play3DPerformance } from "./Play3DPerformance";
 import Play2D from "./Play2D";
 import Play3D from "./Play3D";
@@ -14,7 +14,7 @@ import { Play3DConstraintSettings } from "./Play3DConstraintSettings";
 import { CmaEsSettingsPanel } from "./CmaEsSettingsPanel";
 import { emptyTwoParamCmaEsPlayback, moveTwoParamCmaEsPlayback } from "./twoParamCmaEs";
 import { compareOptionsForPage, getSampler, type SamplerId } from "./samplers";
-import { randomOneParamTrials, randomTwoParamTrials } from "./randomBaseline";
+import { emptyOneParamRandomPlayback, moveOneParamRandomPlayback, emptyTwoParamRandomPlayback, moveTwoParamRandomPlayback } from "./randomBaseline";
 import { RandomSettingsPanel } from "./RandomSettingsPanel";
 import * as playback from "./playback";
 import * as twoParamGp from "./twoParamGp";
@@ -62,61 +62,6 @@ const read2D = (params: URLSearchParams | null) =>
 const read3D = (params: URLSearchParams | null) =>
   readPlay3DSharedSearch(params, { seed: 42, preset: "multimodal", settings: settings3D }, twoParamObjectivePresets, twoParamSettings.count, 10);
 
-// The suite runs in Node. Use React's server renderer for hook execution and
-// retain the component's state slots between renders to exercise its handlers.
-function renderStatefully(render: () => React.ReactElement) {
-  const state: unknown[] = [];
-  const refs: React.RefObject<unknown>[] = [];
-  return () => {
-    let tree: React.ReactElement | undefined;
-    function ReadTree() {
-      let stateIndex = 0;
-      let refIndex = 0;
-      vi.mocked(React.useState).mockImplementation((initial?: unknown): [unknown, React.Dispatch<unknown>] => {
-        const index = stateIndex++;
-        if (index === state.length) state.push(typeof initial === "function" ? initial() : initial);
-        return [state[index], (next) => {
-          state[index] = typeof next === "function" ? next(state[index]) : next;
-        }];
-      });
-      vi.mocked(React.useRef).mockImplementation((initial) => {
-        const index = refIndex++;
-        return refs[index] ?? (refs[index] = { current: initial });
-      });
-      try {
-        tree = render();
-        return null;
-      } finally {
-        vi.mocked(React.useState).mockReset();
-        vi.mocked(React.useRef).mockReset();
-      }
-    }
-    renderToStaticMarkup(<ReadTree />);
-    return tree!;
-  };
-}
-
-type ElementProps = { children?: React.ReactNode; className?: string; onClick?: () => void; onChange?: () => void };
-
-function findElements(node: React.ReactNode, matches: (element: React.ReactElement<ElementProps>) => boolean): React.ReactElement<ElementProps>[] {
-  return React.Children.toArray(node).flatMap((child) => {
-    if (!React.isValidElement<ElementProps>(child)) return [];
-    return [...(matches(child) ? [child] : []), ...findElements(child.props.children, matches)];
-  });
-}
-
-function propsOf<Props>(node: React.ReactNode, component: React.ComponentType<Props>): Props {
-  const [element] = findElements(node, ({ type }) => type === component);
-  if (!element) throw new Error(`Could not find ${component.displayName ?? component.name}`);
-  return element.props as Props;
-}
-
-function clickButton(node: React.ReactNode, label: string) {
-  const [button] = findElements(node, ({ type, props }) => type === "button" && props.children === label);
-  if (!button?.props.onClick) throw new Error(`Could not find button ${label}`);
-  button.props.onClick();
-}
-
 describe("Compare picker", () => {
   it("renders inline pressed chips, dashed Random and disabled incompatible choices", () => {
     const html = renderToStaticMarkup(<ComparePicker page="play-3d" focus="tpe" constrained selected={["random"]} onChange={() => {}} />);
@@ -155,47 +100,6 @@ describe("Compare picker", () => {
   });
 });
 
-describe("Compare performance curves", () => {
-  it("draws colored series and endpoints and describes every line style", () => {
-    const html = renderToStaticMarkup(<ProgressPlot title="Best so far" definition="Gap to the optimum."
-      tpe={[4, 2, 1]} random={[4, 3, 2]} currentLabel="TPE" extraSeries={[
-        { id: "cmaes", label: "CMA-ES", values: [6, 1, 1], colorToken: "--sampler-cmaes", colorName: "green" },
-        { id: "gp", label: "GP", values: [7, 3], colorToken: "--sampler-gp", colorName: "purple", dashed: true },
-      ]} />);
-    expect(html).toContain("Best so far: TPE, CMA-ES, GP, Random");
-    expect(html).toContain("TPE is solid blue. CMA-ES is solid green. GP is dashed purple. Random is dashed gray.");
-    expect(html.match(/class="extra-progress-line"/g)).toHaveLength(2);
-    expect(html.match(/class="extra-progress-point"/g)).toHaveLength(2);
-    expect(html.match(/class="random-progress-line"/g)).toHaveLength(1);
-    expect(html).toContain("--series-color:var(--sampler-gp);--series-dash:7 5");
-    expect(html).toContain("--series-color:var(--sampler-cmaes);--series-dash:none");
-  });
-
-  it("builds compared-sampler curves from their trial histories", () => {
-    const trials = [{ id: 1, x: 0, y: 4 }, { id: 2, x: 1, y: 3 }];
-    const html = renderToStaticMarkup(<ComparisonPanel trials={trials} currentLabel="TPE" randomTrials={trials} minimum={1}
-      comparedTrials={[{ id: "gp", trials: [{ id: 1, x: -1, y: 2 }, { id: 2, x: 0, y: 1 }] }]} />);
-    expect(html).toContain("GP is solid purple");
-    expect(html.match(/class="extra-progress-line"/g)).toHaveLength(2);
-    expect(html).toContain("--series-color:var(--sampler-random);--series-dash:7 5");
-    expect(html).toContain("comparison-scoreboard");
-    expect(html).toMatch(/<tr[^>]*data-current="true"[^>]*>.*?class="comparison-viewing-tag">Viewing<\/span>/);
-    expect(html).toContain("comparison-num");
-    const withoutRandom = renderToStaticMarkup(<ProgressPlot title="Best" definition="Best" tpe={[4, 2]} currentLabel="TPE" />);
-    expect(withoutRandom).not.toContain('class="random-progress-line"');
-  });
-
-  it("renders line and step curves with different geometry", () => {
-    const plot = (curve: "line" | "step") => renderToStaticMarkup(<ProgressPlot title="Best" definition="Best" tpe={[4, 2, 1]} random={[5, 3, 2]} currentLabel="TPE" curve={curve} />);
-    const line = plot("line");
-    const step = plot("step");
-    const path = (html: string) => html.match(/<path d="([^"]+)" class="tpe-progress-line"/)?.[1];
-    expect(path(line)).toMatch(/ L/);
-    expect(path(step)).toMatch(/ H.* V/);
-    expect(path(line)).not.toBe(path(step));
-  });
-});
-
 describe("Compare share links", () => {
   it("defaults to Random and round-trips explicit selections", () => {
     expect(read2D(null).compare).toEqual(["random"]);
@@ -231,6 +135,7 @@ describe("Compare in Play", () => {
     const render = renderStatefully(() => Play2D({ active: true, hidden: false, sharedSettings: null, visit: 0, navigation: 0 }));
     const comparison = () => propsOf(render(), ProgressComparison);
     expect(comparison().compare).toEqual(["random"]);
+    expect(comparison().currentLabel).toBe("TPE");
     const markup = () => renderToStaticMarkup(render());
     expect(markup()).not.toMatch(/compare-observations|compare-point|is-comparing|compare-legend|Performance · vs/);
     propsOf(render(), PlaybackControls).onMove(3);
@@ -246,22 +151,30 @@ describe("Compare in Play", () => {
     comparison().onCompareChange?.(["gp", "random"]);
     comparison().onFocusSampler?.("gp");
     expect(comparison().compare).toEqual(["tpe", "random"]);
+    expect(comparison().currentLabel).toBe("GP");
     expect(propsOf(render(), PlaybackControls).step).toBe(3);
     expect(comparison().active).toBe(false);
     comparison().onSeek?.(1);
     expect(comparison().comparedTrials?.[0].trials).toHaveLength(1);
   });
 
+  it("labels random-only 2D runs in Performance", () => {
+    const render = renderStatefully(() => Play2D({ active: true, hidden: false, sharedSettings: null, visit: 0, navigation: 0 }));
+    const { experiment, onChange } = propsOf(render(), ModelSettingsPanel);
+    onChange({ ...experiment.settings, startupTrials: trialLimit });
+    expect(propsOf(render(), ProgressComparison).currentLabel).toBe("Random only");
+  });
+
   it.each(["toggle", "comparison"])("focuses Random in 2D via %s and follows its history", async (method) => {
     const render = renderStatefully(() => Play2D({ active: true, hidden: false, sharedSettings: null, visit: 0, navigation: 0 }));
     if (method === "toggle") clickButton(render(), "Random");
     else propsOf(render(), ProgressComparison).onFocusSampler?.("random");
-    expect(propsOf(render(), ProgressComparison).compare).toEqual(["tpe"]);
+    expect(propsOf(render(), ProgressComparison)).toMatchObject({ compare: ["tpe"], currentSampler: "random", currentLabel: "Random" });
     expect(propsOf(render(), RandomSettingsPanel)).toBeDefined();
     for (const step of [1, 5, 2, 0]) {
       propsOf(render(), PlaybackControls).onMove(step);
       await vi.runAllTimersAsync();
-      expect(propsOf(render(), ProgressComparison).trials).toEqual(randomOneParamTrials(42, "multimodal").slice(0, step));
+      expect(propsOf(render(), ProgressComparison).trials).toEqual(moveOneParamRandomPlayback(emptyOneParamRandomPlayback(), step, 42, "multimodal").trials);
     }
   });
 
@@ -276,7 +189,7 @@ describe("Compare in Play", () => {
     for (const step of [1, 5, 2]) {
       propsOf(render(), PlaybackControls).onMove(step);
       await vi.runAllTimersAsync();
-      expect(propsOf(render(), Play3DPerformance).trials).toEqual(randomTwoParamTrials(42, "multimodal", constraint).slice(0, step));
+      expect(propsOf(render(), Play3DPerformance).trials).toEqual(moveTwoParamRandomPlayback(emptyTwoParamRandomPlayback(), step, 42, "multimodal", constraint).trials);
     }
     propsOf(render(), Play3DPerformance).onFocusSampler?.("tpe");
     expect(propsOf(render(), Play3DPerformance).compare).toEqual(["random"]);
@@ -673,120 +586,5 @@ describe("Compare in Play", () => {
       expect(inspection(render)).toBe("worker crashed");
       expect(history(render)).toEqual(before);
     });
-  });
-});
-
-
-describe("Inspection invalidation state", () => {
-  it("clears on close or rewind beyond a pin and keeps valid inspection", () => {
-    expect(inspectionInvalidated(false, true, 3, 5)).toBe(true);
-    expect(inspectionInvalidated(true, true, 3, 2)).toBe(true);
-    expect(inspectionInvalidated(true, true, 3, 3)).toBe(false);
-    expect(inspectionInvalidated(true, false, null, 0)).toBe(false);
-  });
-});
-
-describe("Comparison inspection", () => {
-  for (const page of ["2D", "3D"] as const) {
-    for (const input of ["keyboard", "pointer"] as const) {
-      it(`clears a ${input} pin after ${page}-style history resets or rewinds past it`, () => {
-        let step = 3;
-        const render = renderStatefully(() => ProgressPlot({
-          title: `${page} progress`, definition: "", tpe: [4, 2, 1, 0.5].slice(0, step),
-          random: [5, 3, 2, 1].slice(0, step), currentLabel: "TPE", onSeek: () => {},
-          ...(page === "3D" ? { third: { label: "Third", values: [6, 4, 3, 2].slice(0, step) } } : {}),
-        }));
-        const html = () => renderToStaticMarkup(render());
-        const pin = () => {
-          const tree = render();
-          if (input === "keyboard") {
-            const scrub = findElements(tree, ({ props }) => props.className === "comparison-scrub sr-only")[0];
-            (scrub.props.onChange as unknown as (event: unknown) => void)({ target: { value: "2" } });
-          } else {
-            const svg = findElements(tree, ({ type }) => type === "svg")[0];
-            (svg.props.onClick as unknown as (event: unknown) => void)({
-              clientX: 125.8, clientY: 100,
-              currentTarget: { getScreenCTM: () => null, getBoundingClientRect: () => ({ left: 0, top: 0, width: 720, height: 400 }) },
-            });
-          }
-          expect(html()).toContain("Rewind to trial 2");
-        };
-        pin();
-        step = 4;
-        expect(html()).toContain("Rewind to trial 2");
-        step = 0;
-        expect(html()).not.toContain("Rewind to trial 2");
-        step = 3;
-        expect(html()).not.toContain("comparison-inspect-line");
-        expect(html()).not.toContain("Rewind to trial 2");
-        pin();
-        step = 2;
-        expect(html()).toContain('aria-label="Clear pinned trial"');
-        step = 1;
-        expect(html()).not.toContain('aria-label="Clear pinned trial"');
-        step = 3;
-        expect(html()).not.toContain("comparison-inspect-line");
-        expect(html()).not.toContain("Rewind to trial 2");
-      });
-    }
-  }
-
-  it("maps fractions to available trials and rejects invalid inputs", () => {
-    expect(trialAtFraction(0.5, 11, 11)).toBe(6);
-    expect(trialAtFraction(-1, 11, 11)).toBe(1);
-    expect(trialAtFraction(2, 11, 11)).toBe(11);
-    expect(trialAtFraction(0.9, 20, 11)).toBe(11);
-    expect(trialAtFraction(0.5, 11, 0)).toBeNull();
-    expect(trialAtFraction(0.5, 1, 5)).toBeNull();
-    expect(trialAtFraction(NaN, 11, 5)).toBeNull();
-  });
-
-  it("pins, rewinds and clears keyboard inspection", () => {
-    const onSeek = vi.fn();
-    const render = renderStatefully(() => ProgressPlot({ title: "Progress", definition: "", tpe: [4, 2, 1], random: [5, 3, 2], tpeBest: [8, 6, 4], currentLabel: "TPE", onSeek }));
-    const scrub = () => findElements(render(), ({ props }) => props.className === "comparison-scrub sr-only")[0];
-    (scrub().props.onChange as unknown as (event: unknown) => void)({ target: { value: "2" } });
-    let html = renderToStaticMarkup(render());
-    expect(html).toContain('class="comparison-num">6.000</td>');
-    expect(html).toContain('class="comparison-num">2.000</td>');
-    expect(html).toContain('class="comparison-inspect-line"');
-    expect(html).toContain('comparison-inspect-point');
-    expect(html).toContain('Rewind to trial 2');
-    expect(html).toContain('aria-label="Clear pinned trial"');
-    findElements(render(), ({ props }) => props.className === "comparison-rewind")[0].props.onClick?.();
-    expect(onSeek).toHaveBeenCalledWith(2);
-    expect(renderToStaticMarkup(render())).not.toContain('comparison-inspect-line');
-    const preventDefault = vi.fn();
-    const key = () => (scrub().props as React.InputHTMLAttributes<HTMLInputElement>).onKeyDown?.({ key: "Escape", preventDefault } as unknown as React.KeyboardEvent<HTMLInputElement>);
-    key();
-    expect(preventDefault).not.toHaveBeenCalled();
-    (scrub().props.onChange as unknown as (event: unknown) => void)({ target: { value: "1" } });
-    key();
-    expect(preventDefault).toHaveBeenCalledOnce();
-    html = renderToStaticMarkup(render());
-    expect(html).not.toContain('comparison-inspect-line');
-  });
-
-  it("offers described focus buttons for every compared sampler", () => {
-    const onFocusSampler = vi.fn();
-    const trials = [{ id: 1, x: 0, y: 4 }];
-    const tree = renderStatefully(() => ComparisonPanel({ trials, currentLabel: "TPE", randomTrials: trials, minimum: 1, comparedTrials: [{ id: "gp", trials }, { id: "cmaes", trials }], onFocusSampler }))();
-    const plot = propsOf(tree, ProgressPlot);
-    const render = renderStatefully(() => ProgressPlot(plot));
-    const buttons = findElements(render(), ({ props }) => props.className === "comparison-focus-button");
-    expect(buttons).toHaveLength(3);
-    const html = renderToStaticMarkup(render());
-    expect(html).toMatch(/aria-describedby="[^"]+-switch-hint"/);
-    expect(html).toContain('Switch main view to this sampler');
-    for (const button of buttons) {
-      expect(button.props).not.toHaveProperty("aria-label");
-      button.props.onClick?.();
-    }
-    expect(onFocusSampler.mock.calls.map(([id]) => id).sort()).toEqual(["cmaes", "gp", "random"]);
-    const focusedGp = renderStatefully(() => ComparisonPanel({ trials, currentLabel: "GP", currentSampler: "gp", randomTrials: trials, minimum: 1, comparedTrials: [{ id: "tpe", trials }], onFocusSampler }))();
-    const tpePlot = propsOf(focusedGp, ProgressPlot);
-    expect(renderToStaticMarkup(<ProgressPlot {...tpePlot} />).match(/class="comparison-focus-button"/g)).toHaveLength(2);
-    const constrained = renderToStaticMarkup(<ProgressPlot title="Progress" definition="" tpe={[1]} random={[2]} third={{ label: "Filling off", values: [3] }} currentLabel="Filling on" />);
-    expect(constrained).not.toContain('comparison-focus-button');
   });
 });

@@ -328,7 +328,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
     <details className="performance-monitor" {...overlays.performance}>
       <PerformanceSummary bestValue={bestValue} sampler={sampler} compare={compare} trials={activePlayback.trials} comparedTrials={comparedTrials} />
       {overlays.performanceOpen && <Play3DPerformance compare={compare} onCompareChange={changeCompare}
-        onFocusSampler={changeSampler} onSeek={controls.onMove} comparedTrials={comparedTrials} trials={activePlayback.trials} proposals={activePlayback.proposals} seed={seed} objectivePreset={objectivePreset} constraintPreset={constraintPreset} mode={mode} settings={settings} sampler={sampler} cmaEsSettings={cmaEsSettings} gpSettings={gpSettings} />}
+        onFocusSampler={changeSampler} onSeek={controls.onMove} comparedTrials={comparedTrials} trials={activePlayback.trials} proposals={activePlayback.proposals} seed={seed} objectivePreset={objectivePreset} constraintPreset={constraintPreset} mode={mode} settings={settings} sampler={sampler} gpSettings={gpSettings} />}
     </details>
   </section>;
 }

@@ -1,6 +1,6 @@
 import { PerformanceSummary } from "./PerformanceSparkline";
 import { RandomSettingsPanel } from "./RandomSettingsPanel";
-import { formatBest, gpRunLabel } from "./comparison";
+import { currentRunLabel, formatBest, gpRunLabel } from "./comparison";
 import { usePlotSize } from "./usePlotSize";
 import { PlaybackControls } from "./PlaybackControls";
 import { PlotLegend, type PlotLayerItem } from "./PlotLegend";
@@ -323,8 +323,9 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
       </ModelSettingsPanel>}
       <details className="performance-monitor" {...overlays.performance}>
         <PerformanceSummary bestValue={bestValue} sampler={sampler} compare={compare} trials={active ? trials : []} comparedTrials={comparedTrials} />
-        <ProgressComparison trials={trials} proposals={isTpe ? proposals : undefined} randomOnly={activeStartupTrials !== undefined && activeStartupTrials >= trialLimit} seed={seed}
-          objectivePreset={objectivePreset} compare={compare} onCompareChange={changeCompare} onFocusSampler={focusSampler} onSeek={controls.onMove} active={overlays.performanceOpen} comparedTrials={comparedTrials} currentSampler={sampler} currentLabel={isGp ? gpRunLabel(gpProposals, gpSettings.startupTrials >= trialLimit) : isRandom ? "Random" : undefined} />
+        <ProgressComparison trials={trials} objectivePreset={objectivePreset} currentSampler={sampler} comparedTrials={comparedTrials}
+          currentLabel={isGp ? gpRunLabel(gpProposals, gpSettings.startupTrials >= trialLimit) : isRandom ? "Random" : currentRunLabel(proposals, startupTrials >= trialLimit)}
+          compare={compare} onCompareChange={changeCompare} onFocusSampler={focusSampler} onSeek={controls.onMove} active={overlays.performanceOpen} />
       </details>
     </div>
   );
