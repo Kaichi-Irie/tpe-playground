@@ -117,7 +117,7 @@ describe("share links", () => {
   });
 
   it.each([
-    ["", "play-2d"], ["#play", "play-2d"], ["#play-2d", "play-2d"], ["#play-3d", "play-3d"], ["#lab", "lab"], ["#about", "about"],
+    ["", "play-3d"], ["#play", "play-2d"], ["#play-2d", "play-2d"], ["#play-3d", "play-3d"], ["#lab", "lab"], ["#about", "about"],
     ["#lab?seed=3", "lab"], ["#lab?stage=invalid", "lab"], ["#lab?stage=model-inputs", "lab"],
     ["#about?seed=3", "about"], ["#invalid?seed=3", "play-2d"], ["#play?seed=3", "play-2d"],
   ])("opens %s as %s without a settings payload", (hash, page) => {

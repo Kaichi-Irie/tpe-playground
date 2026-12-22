@@ -7,7 +7,7 @@ export function ErrorFallback({ error }: { error: Error }) {
       <h2 id="error-heading" role="alert">Something went wrong</h2>
       <div className="error-actions">
         <button type="button" className="resample" onClick={() => window.location.reload()}>Reload</button>
-        <a href={playPageHrefs["play-2d"]}>Back to Play 2D</a>
+        <a href={`${playPageHrefs["play-2d"]}?`}>Back to Play 2D</a>
       </div>
       <details>
         <summary>Error details</summary>

@@ -193,7 +193,7 @@ export default function Play2D({ active, hidden, sharedSettings, visit, navigati
     }}>
       <section className="canvas-plot" aria-labelledby="plot-heading">
         <div className="canvas-controls">
-          <PlaybackControls {...controls} guidePlay={guide.active === "playback"} guideDescribedBy={guide.textId} />
+          <PlaybackControls {...controls} startupTrials={activeStartupTrials} guidePlay={guide.active === "playback"} guideDescribedBy={guide.textId} />
           <div className="sampler-controls">
             <div className="sampler-toggle" role="group" aria-label="Play 2D sampler">
               {samplersForPage("play-2d").map(({ id, label }) => <button key={id} type="button" aria-pressed={sampler === id} onClick={() => changeSampler(id)}>{label}</button>)}

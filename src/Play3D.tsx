@@ -216,7 +216,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
   return <section className="visual-workspace play-3d" data-sampler={sampler} ref={guide.workspaceRef} onKeyDown={overlays.suppressGuide ? undefined : guide.onKeyDown} aria-labelledby="play-3d-heading">
     <div className="canvas-plot">
     <div className="canvas-controls">
-    <PlaybackControls {...controls} guidePlay={guide.active === "playback"} guideDescribedBy={guide.textId} idSuffix="-play-3d" labelPrefix="Play 3D " describedBy="trial-seek-help-play-3d" />
+    <PlaybackControls {...controls} startupTrials={isCmaEs || unsupported ? undefined : isGp ? gpSettings.startupTrials : settings.startupTrials} guidePlay={guide.active === "playback"} guideDescribedBy={guide.textId} idSuffix="-play-3d" labelPrefix="Play 3D " describedBy="trial-seek-help-play-3d" />
     <div className="sampler-controls">
       <div className="sampler-toggle" role="group" aria-label="Play 3D sampler">
         {samplersForPage("play-3d").map(({ id, label }) => <button key={id} type="button" aria-pressed={sampler === id} onClick={() => changeSampler(id)}>{label}</button>)}

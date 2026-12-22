@@ -8,7 +8,7 @@ it("offers recovery controls and keeps the error message in details", () => {
 
   expect(html).toContain("Something went wrong");
   expect(html).toMatch(/<button[^>]*>Reload<\/button>/);
-  expect(html).toContain(`<a href="${import.meta.env.BASE_URL}">Back to Play 2D</a>`);
+  expect(html).toContain(`<a href="#play-2d?">Back to Play 2D</a>`);
   expect(html).toMatch(/<details>.*3D render failed.*<\/details>/);
 });
 

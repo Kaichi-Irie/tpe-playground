@@ -4,7 +4,7 @@ import { ChunkLoadComplete } from "./chunkReload";
 import Play2D from "./Play2D";
 import Play3D, { type Play3DSession } from "./Play3D";
 import { playPageHrefs, readRoute, type Route } from "./shareSearch";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const StepExplanation = lazy(() => import("./StepExplanation"));
 
@@ -46,15 +46,6 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
     window.addEventListener("hashchange", syncRoute);
     return () => window.removeEventListener("hashchange", syncRoute);
   }, [syncRoute]);
-  function openPlay2D(event: MouseEvent<HTMLAnchorElement>) {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const { pathname, search, hash } = window.location;
-    if (event.currentTarget.pathname !== pathname) return;
-    event.preventDefault();
-    if (!hash) return;
-    window.history.pushState(null, "", `${pathname}${search}`);
-    syncRoute();
-  }
   const [dark, setDark] = useState(initialTheme);
   useEffect(() => {
     const theme = dark ? "dark" : "light";
@@ -63,7 +54,7 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
   }, [dark]);
   return (
     <main className={`page-${page}`}>
-      <TopBar page={page} dark={dark} onPlay2D={openPlay2D} onThemeChange={() => {
+      <TopBar page={page} dark={dark} onThemeChange={() => {
         const next = !dark;
         setDark(next);
         try { localStorage.setItem("tpe-theme", next ? "dark" : "light"); } catch { /* Theme still works without storage. */ }
@@ -107,7 +98,7 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
         <h2>Explore the playground</h2>
         <ul className="explanation-steps">
           <li><strong><a href="#lab">Lab</a>.</strong> Step through one TPE decision from 10 observations to the next trial. Follow the split, kernels, densities, candidates, and final choice while adjusting γ, bandwidth, prior, weights, and candidate count.</li>
-          <li><strong><a href={playPageHrefs["play-2d"]} onClick={openPlay2D}>Play 2D</a>.</strong> Run TPE or GP on one-dimensional objectives. Watch the densities or posterior uncertainty evolve and compare the samplers with each other and with random search.</li>
+          <li><strong><a href={playPageHrefs["play-2d"]}>Play 2D</a>.</strong> Run TPE or GP on one-dimensional objectives. Watch the densities or posterior uncertainty evolve and compare the samplers with each other and with random search.</li>
           <li><strong><a href={playPageHrefs["play-3d"]}>Play 3D</a>.</strong> Run TPE, GP, or CMA-ES on two-dimensional surfaces. Compare multivariate and univariate TPE, add a constraint to TPE, and compare search progress side by side.</li>
         </ul>
         <p>In Play 2D and Play 3D, <strong>Settings → Share link</strong> copies a URL that reproduces the objective, sampler, seed, settings, and any constraint.</p>
