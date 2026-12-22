@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { defaults, runSearch, trialLimit } from "./oneParamTpe";
 import { objectivePresets, type ObjectivePreset } from "./objectives";
-import { randomOneParamTrials, randomTwoParamTrials } from "./randomBaseline";
+import { emptyOneParamRandomPlayback, moveOneParamRandomPlayback, proposeOneParamRandom, emptyTwoParamRandomPlayback, moveTwoParamRandomPlayback, proposeTwoParamRandom, randomOneParamTrials, randomTwoParamTrials } from "./randomBaseline";
 import { twoParamConstraintPresets, type TwoParamConstraintPreset } from "./twoParamConstraints";
 import { emptyTwoParamPlayback, moveTwoParamPlayback, twoParamObjectivePresets, twoParamTrialLimit, type TwoParamObjectivePreset } from "./twoParamTpe";
 
@@ -33,4 +33,27 @@ describe("random baselines", () => {
     expect(() => randomTwoParamTrials(0, "invalid" as TwoParamObjectivePreset, "none")).toThrow();
     expect(() => randomTwoParamTrials(0, "multimodal", "invalid" as TwoParamConstraintPreset)).toThrow();
   });
+});
+
+it("moves random playback through deterministic prefixes and proposes the next point", () => {
+  const one = randomOneParamTrials(42, "multimodal");
+  let a = emptyOneParamRandomPlayback();
+  for (const target of [1, 12, 4, 15]) {
+    a = moveOneParamRandomPlayback(a, target, 42, "multimodal");
+    expect(a.step).toBe(target);
+    expect(a.trials).toEqual(one.slice(0, target));
+    expect(proposeOneParamRandom(target, 42)).toEqual({ x: one[target].x });
+  }
+  expect(proposeOneParamRandom(trialLimit, 42)).toBeUndefined();
+  const two = randomTwoParamTrials(42, "multimodal", "disk");
+  let b = emptyTwoParamRandomPlayback();
+  for (const target of [1, 12, 4, 15]) {
+    b = moveTwoParamRandomPlayback(b, target, 42, "multimodal", "disk");
+    expect(b.trials).toEqual(two.slice(0, target));
+    expect(b.proposals).toEqual([]);
+    expect(proposeTwoParamRandom(target, 42, "disk")).toEqual({ x1: two[target].x1, x2: two[target].x2 });
+  }
+  expect(proposeTwoParamRandom(twoParamTrialLimit, 42)).toBeNull();
+  expect(two).toHaveLength(twoParamTrialLimit);
+  expect(two).toEqual(randomTwoParamTrials(42, "multimodal", "none").map((trial, i) => ({ ...two[i], x1: trial.x1, x2: trial.x2 })));
 });
