@@ -4,7 +4,7 @@
 
 [![TPE Playground banner with the mascot tippy beside blue and orange density surfaces and a contour plot](public/social-card.png)](https://kaichi-irie.github.io/tpe-playground/)
 
-Explore how black-box optimizers choose their next point. Play 3D opens with two inputs. Select **Try 10 trials** to evaluate the initial random points, then inspect TPE’s first proposal. You can also step through the search from trial zero. All simulations run in your browser.
+Explore how black-box optimizers choose their next point. Play 3D opens paused after 10 startup evaluations, so you can inspect the observations, Good/Bad density surfaces, and TPE’s first proposal right away. Use Reset or a settings link to start from trial zero. All simulations run in your browser.
 
 - [Watch four samplers race](https://kaichi-irie.github.io/tpe-playground/#play-3d?seed=42&preset=multimodal&compare=cmaes,gp,random). Open Performance and compare TPE, GP, CMA-ES and Random at trials 20 and 21.
 - [Find a feasible point](https://kaichi-irie.github.io/tpe-playground/#play-3d?seed=42&preset=multimodal&constraint=disk). See how TPE searches when only a small disk is feasible.

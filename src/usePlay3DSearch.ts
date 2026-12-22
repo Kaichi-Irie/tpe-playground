@@ -39,21 +39,30 @@ export interface Play3DSearchSnapshot {
 type TwoParamCmaEsPlayback = ReturnType<typeof emptyTwoParamCmaEsPlayback>;
 type TwoParamGpPlayback = ReturnType<typeof emptyTwoParamGpPlayback>;
 
-function initialSnapshot(sharedSettings: URLSearchParams | null): Play3DSearchSnapshot {
+// A fresh unshared visit opens on the first TPE proposal, evaluated synchronously so no empty frame appears.
+function initialSnapshot(sharedSettings: URLSearchParams | null, startWithStartup = false): Play3DSearchSnapshot {
   const search = readPlay3DSharedSearch(sharedSettings, defaultSearch, twoParamObjectivePresets, twoParamSettings.count, domainWidth);
+  const { startupTrials } = search.settings;
+  const startup = startWithStartup && !sharedSettings && search.sampler === "tpe"
+    && Number.isInteger(startupTrials) && startupTrials > 0 && startupTrials < twoParamSettings.count;
+  const playback = startup
+    ? moveTwoParamPlayback(emptyTwoParamPlayback(), startupTrials, search.seed, search.mode,
+      { ...search.settings, objectivePreset: search.preset, constraintPreset: search.constraint })
+    : emptyTwoParamPlayback();
   return {
     sampler: search.sampler, compare: search.compare, mode: search.mode, seed: search.seed,
     objectivePreset: search.preset, constraintPreset: search.constraint, settings: search.settings,
     gpSettings: search.gpSettings, cmaEsSettings: search.cmaEsSettings, playbackSpeed: defaultPlaybackSpeed,
-    playback: emptyTwoParamPlayback(), cmaEsPlayback: emptyTwoParamCmaEsPlayback(), gpPlayback: emptyTwoParamGpPlayback(),
+    playback, cmaEsPlayback: emptyTwoParamCmaEsPlayback(), gpPlayback: emptyTwoParamGpPlayback(),
   };
 }
 
 // Keep the three histories together so a cancelled seek cannot publish a partial comparison.
-// A retained snapshot takes precedence over shared settings; callers must drop it for share links.
+// A retained snapshot takes precedence over shared settings and startup trials; callers must drop it for share links.
+// Startup trials apply only to the initial state; restarts and Reset return to trial 0.
 export function usePlay3DSearch(sharedSettings: URLSearchParams | null, setInspection: (message: string) => void,
-  retained: Play3DSearchSnapshot | null = null) {
-  const [initial] = useState(() => retained ?? initialSnapshot(sharedSettings));
+  retained: Play3DSearchSnapshot | null = null, startWithStartup = false) {
+  const [initial] = useState(() => retained ?? initialSnapshot(sharedSettings, startWithStartup));
   const [playback, setPlayback] = useState(initial.playback);
   const [cmaEsPlayback, setCmaEsPlayback] = useState(initial.cmaEsPlayback);
   const [gpPlayback, setGpPlayback] = useState(initial.gpPlayback);

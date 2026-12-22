@@ -244,13 +244,31 @@ it("shows the GP posterior after stepping and uses live exploration for the next
   }
 });
 
-it("opens the two-input playground at trial zero with a shortcut to the first TPE proposal", () => {
+it("opens the two-input playground paused after ten evaluated startup trials", () => {
   const html = renderToStaticMarkup(<App />);
   expect(html).toContain('href="#play-3d" aria-current="page">Play 3D<span class="page-check" aria-hidden="true">✓</span></a>');
   expect(html).toContain('aria-label="Pages: Play 3D"');
+  expect(html).toContain('aria-label="Trial 10 / 200"');
+  expect(html).toMatch(/<button class="play" aria-label="Play"/);
+  expect(html.match(/class="observation-target-play-3d"/g)).toHaveLength(10);
+  expect(html).toContain("TPE proposal · trial 11. Drew 24 candidates from ℓ(x) and picked the highest ℓ(x)/g(x).");
+  expect(html).toContain("<span>TPE · trial 11</span>");
+  expect(html).not.toContain("Try 10 trials");
+  expect(html).not.toContain("startup-shortcut");
+  expect(html).not.toContain("visual-workspace play-2d");
+});
+
+it.each(["", "seed=42"])("starts explicit Play 3D settings (%s) at trial zero with the startup shortcut", (query) => {
+  const html = renderToStaticMarkup(<App initialRoute={{ page: "play-3d", share: new URLSearchParams(query) }} />);
   expect(html).toContain('aria-label="Trial 0 / 200"');
   expect(html).toContain("Try 10 trials");
-  expect(html).not.toContain("visual-workspace play-2d");
+  expect(html).not.toContain('class="observation-target-play-3d"');
+});
+
+it("keeps the default Play 2D visit at trial zero", () => {
+  const html = renderToStaticMarkup(<App initialRoute={{ page: "play-2d", share: null }} />);
+  expect(html).toContain("Trial 0 / 200");
+  expect(html).not.toContain("Trial 10 / 200");
 });
 
 it.each(["sampler=cmaes", "sampler=gp&constraint=disk", "startupTrials=200"])("omits the shortcut for %s", (params) => {
