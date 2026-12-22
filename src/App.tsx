@@ -20,7 +20,7 @@ function initialTheme(): boolean {
 export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
   const [route, setRoute] = useState(() => {
     const start = initialRoute ?? readRoute(typeof window === "undefined" ? "" : window.location.hash);
-    return { ...start, visit: 0, navigation: 0, visited2D: start.page === "play-2d", retained: null as Play3DSession | null };
+    return { ...start, visit: 0, navigation: 0, visited2D: start.page === "play-2d" };
   });
   const { page } = route;
   // Keep the Lab mounted after the first visit so its stage, progress, and settings survive tab switches.
@@ -28,14 +28,11 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
   useEffect(() => { if (page === "lab") setLabVisited(true); }, [page]);
   // Play 3D unmounts when hidden so no search work keeps running; its committed run and view return on the next visit.
   const play3DSession = useRef<Play3DSession | null>(null);
-  const retainPlay3D = useCallback((session: Play3DSession) => { play3DSession.current = session; }, []);
   const [algorithmContainer, setAlgorithmContainer] = useState<HTMLDivElement | null>(null);
   const syncRoute = useCallback(() => {
     const next = readRoute(window.location.hash);
-    const retained = next.page === "play-3d" && !next.share ? play3DSession.current : null;
     setRoute((current) => ({
       ...next,
-      retained,
       visited2D: current.visited2D || next.page === "play-2d",
       visit: current.page === next.page && !next.share ? current.visit : current.visit + 1,
       // Play 2D also pauses on hash changes that keep the same page and visit.
@@ -62,9 +59,7 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
       <ErrorBoundary routeKey={`${page}:${route.visit}`} onError={() => { setLabVisited(false); play3DSession.current = null; }}>
       {(labVisited || page === "lab") && <div hidden={page !== "lab"} className="lab-page"><Suspense fallback={<p>Loading explanation…</p>}><StepExplanation visible={page === "lab"} initialStage={route.page === "lab" ? route.labStage : undefined} stageNavigation={route.navigation} algorithmContainer={page === "lab" ? algorithmContainer : null} />{page === "lab" && <ChunkLoadComplete />}</Suspense></div>}
       <div hidden={page === "about" || page === "lab"} className="play-page">
-      {/* Only a new default visit opens after the startup trials; settings links and retained sessions (even at trial 0) do not. */}
-      {page === "play-3d" && <Play3D key={route.visit} sharedSettings={route.share} retained={route.retained}
-        startWithStartup={!route.share && !route.retained} onRetain={retainPlay3D} />}
+      {page === "play-3d" && <Play3D key={route.visit} sharedSettings={route.share} sessionRef={play3DSession} />}
       {route.visited2D && <Play2D active={page === "play-2d"} hidden={page !== "play-2d"} sharedSettings={page === "play-2d" ? route.share : null}
         visit={route.visit} navigation={route.navigation} />}
       </div>
@@ -74,7 +69,7 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
           <figcaption>tippy</figcaption>
         </figure>
         <h2>About TPE Playground</h2>
-        <p>TPE Playground is an interactive visual guide to <strong>TPE (Tree-structured Parzen Estimator)</strong> and how it compares with <strong>GP (Gaussian process)</strong> and <strong>CMA-ES</strong> on black-box optimization problems. Each evaluation can be expensive, and you have no formula or gradient to guide the search. For example, testing a new learning rate may require training a model from scratch.</p>
+        <p>TPE Playground is an interactive visual guide to <strong>TPE (Tree-structured Parzen Estimator)</strong> and how it compares with <strong>GP (Gaussian process)</strong>, <strong>CMA-ES</strong>, and <strong>Random search</strong> on black-box optimization problems. Each evaluation can be expensive, and you have no formula or gradient to guide the search. For example, testing a new learning rate may require training a model from scratch.</p>
         <p>TPE is the default sampler in <a href="https://optuna.org/">Optuna</a>, a hyperparameter optimization framework. See the <a href="https://arxiv.org/abs/1907.10902">Optuna paper</a>, the <a href="https://optuna.readthedocs.io/en/stable/reference/samplers/generated/optuna.samplers.TPESampler.html">TPESampler docs</a>, and the <a href="https://github.com/optuna/optuna/blob/master/optuna/samplers/_tpe/sampler.py">sampler source</a>.</p>
         <p>This browser-only educational implementation covers single-objective optimization with continuous inputs. <a href="https://github.com/Kaichi-Irie/tpe-playground">View the playground’s source code on GitHub</a>.</p>
         <section className="algorithm-comparison" aria-labelledby="algorithms-heading">
@@ -100,8 +95,8 @@ export default function App({ initialRoute }: { initialRoute?: Route } = {}) {
         <h2>Explore the playground</h2>
         <ul className="explanation-steps">
           <li><strong><a href="#lab">Lab</a>.</strong> Step through one TPE decision from 10 observations to the next trial. Follow the split, kernels, densities, candidates, and final choice while adjusting γ, bandwidth, prior, weights, and candidate count.</li>
-          <li><strong><a href={playPageHrefs["play-2d"]}>Play 2D</a>.</strong> Run TPE or GP on one-dimensional objectives. Watch the densities or posterior uncertainty evolve and compare the samplers with each other and with random search.</li>
-          <li><strong><a href={playPageHrefs["play-3d"]}>Play 3D</a>.</strong> Run TPE, GP, or CMA-ES on two-dimensional surfaces. Compare multivariate and univariate TPE, add a constraint to TPE, and compare search progress side by side.</li>
+          <li><strong><a href={playPageHrefs["play-2d"]}>Play 2D</a>.</strong> Run TPE, GP, or Random on one-dimensional objectives. Watch the densities or posterior uncertainty evolve and compare samplers side by side.</li>
+          <li><strong><a href={playPageHrefs["play-3d"]}>Play 3D</a>.</strong> Run TPE, GP, CMA-ES, or Random on two-dimensional surfaces. Compare multivariate and univariate TPE, add constraints to TPE or Random, and compare search progress side by side.</li>
         </ul>
         <p>In Play 2D and Play 3D, <strong>Settings → Share link</strong> copies a URL that opens the objective, sampler, seed, current settings, comparison selection, and any constraint at trial zero.</p>
         <section className="references" aria-labelledby="references-heading">

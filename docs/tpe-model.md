@@ -164,6 +164,14 @@ proposal preview. Historical proposals keep their own provenance when current
 settings change. Immutable density evaluators cache their kernel constants in a
 WeakMap so old models can be garbage collected.
 
+## Uniform random sampler
+
+Uniform Random draws each point independently and uniformly across the
+continuous box using `sampleUniformPoint` on the same NumPy `RandomState(seed)`
+stream used for TPE and GP startup. It has no startup phase or fitted model,
+evaluates constraints without rejection, and reproduces identical prefixes when
+stepping or rewinding.
+
 ## Verification and references
 
 The [trajectory fixture](../src/model/fixtures/trajectories.json) records 30 trials

@@ -16,17 +16,17 @@ interface Props extends TuneControls {
   seed: number;
   seedLabel: string;
   onNewSeed: () => void;
-  isDefault: boolean;
-  onReset: () => void;
-  isOptunaPreset: boolean;
-  onOptunaPreset: () => void;
-  optunaPresetHelp: ReactNode;
+  isDefault?: boolean;
+  onReset?: () => void;
+  isOptunaPreset?: boolean;
+  onOptunaPreset?: () => void;
+  optunaPresetHelp?: ReactNode;
   experimentFields: ReactNode;
-  modelFields: ReactNode;
+  modelFields?: ReactNode;
   status?: ReactNode;
   liveSummary: ReactNode;
-  liveControls: ReactNode;
-  liveControlsLabel: string;
+  liveControls?: ReactNode;
+  liveControlsLabel?: string;
   liveControlsClassName?: string;
   className?: string;
 }
@@ -91,11 +91,11 @@ export function SamplerSettingsShell({
         <span className="tune-chevron" aria-hidden="true">⌃</span>
       </button>
       <ResponsiveSettings footer={<>
-        <button type="button" className="settings-reset" disabled={isDefault} onClick={onReset} aria-label="Reset model defaults"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8" /><path d="M3 3v5h5" /></svg>Reset</button>
-        <span className="settings-preset-action">
+        {onReset && <button type="button" className="settings-reset" disabled={isDefault} onClick={onReset} aria-label="Reset model defaults"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 12a9 9 0 1 0 2.64-6.36L3 8" /><path d="M3 3v5h5" /></svg>Reset</button>}
+        {onOptunaPreset && <span className="settings-preset-action">
           <button type="button" disabled={isOptunaPreset} onClick={onOptunaPreset}>Optuna preset</button>
           <Help label="Optuna preset">{optunaPresetHelp}</Help>
-        </span>
+        </span>}
         <ShareSearchLink experiment={experiment} seed={seed} />
       </>}>
         <div className="settings-form">
@@ -106,7 +106,9 @@ export function SamplerSettingsShell({
               <button type="button" className="resample" title="Restart the search with a random seed from 0 to 99" onClick={onNewSeed}>↻ New seed</button>
             </div>
           </fieldset>
-          <p className="settings-impact">{sampler === "cmaes"
+          <p className="settings-impact">{sampler === "random"
+            ? "Random draws each trial independently and uniformly across the domain."
+            : sampler === "cmaes"
             ? "Changing CMA-ES settings reruns the search up to the current trial."
             : "Tuning this sampler affects future trials."} Changing the problem or seed starts over. Rewinding discards later trials.</p>
           {modelFields}
@@ -121,9 +123,9 @@ export function SamplerSettingsShell({
           }}>×</button>
         </div>
         {status != null && <div className="model-status" aria-live="polite">{status}</div>}
-        <section className={liveControlsClassName ? `config live-model-controls ${liveControlsClassName}` : "config live-model-controls"} aria-label={liveControlsLabel}>
+        {liveControls != null && <section className={liveControlsClassName ? `config live-model-controls ${liveControlsClassName}` : "config live-model-controls"} aria-label={liveControlsLabel}>
           {liveControls}
-        </section>
+        </section>}
       </div>
     </div>
   );

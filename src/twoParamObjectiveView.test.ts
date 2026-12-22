@@ -84,6 +84,13 @@ it("normalizes every preset and resolves Branin minima and staircase geometry", 
     expect(view.optimum.region!.length).toBeGreaterThan(2);
     expect(view.contours.every(({ a, b }) => a.x1 === b.x1 || a.x2 === b.x2)).toBe(true);
     for (const x of [-0.500001, -0.499999]) expect(view.grid.some((row) => row[0].x1 === x)).toBe(true);
-    if (constraint !== "none") expect(view.grid.length).toBeGreaterThan(createTwoParamObjectiveView("staircase").grid.length);
+    if (constraint !== "none") {
+      expect(view.grid.length).toBeGreaterThan(createTwoParamObjectiveView("staircase").grid.length);
+      for (const line of view.boundaries) for (let i = 1; i < line.length; i++) {
+        if (line[i - 1].objective !== line[i].objective) {
+          expect(Math.hypot(line[i].x1 - line[i - 1].x1, line[i].x2 - line[i - 1].x2)).toBeLessThan(1e-4);
+        }
+      }
+    }
   }
 });

@@ -77,10 +77,29 @@ export function createTwoParamObjectiveView(preset: TwoParamObjectivePreset, con
   const contours = rawContours.map((segment) => ({
     ...segment, muted: feasible && !feasible((segment.a.x1 + segment.b.x1) / 2, (segment.a.x2 + segment.b.x2) / 2),
   }));
-  const boundaries = getTwoParamConstraint(constraintPreset).boundaries.map((line) => line.map(([x1, x2]) => ({
-    x1, x2, objective: objective.evaluate(x1, x2),
-  })));
+  const boundaries = getTwoParamConstraint(constraintPreset).boundaries.map((line) => {
+    const sampled = line.map(([x1, x2]) => ({ x1, x2, objective: objective.evaluate(x1, x2) }));
+    return stepped ? steppedBoundary(sampled, objective.evaluate) : sampled;
+  });
   return { grid, optimum: findTwoParamObjectiveOptimum(preset, constraintPreset), low, high, softening, levels, contours, boundaries, feasible, normalize, stepped };
+}
+
+// Insert vertical step vertices where a constraint boundary crosses a discontinuous jump.
+function steppedBoundary(points: readonly ContourPoint[], evaluate: Evaluate): ContourPoint[] {
+  const result: ContourPoint[] = [];
+  const subdivide = (a: ContourPoint, b: ContourPoint, depth: number) => {
+    if (a.objective === b.objective || depth === 0) {
+      result.push(b);
+      return;
+    }
+    const x1 = (a.x1 + b.x1) / 2, x2 = (a.x2 + b.x2) / 2;
+    const mid = { x1, x2, objective: evaluate(x1, x2) };
+    subdivide(a, mid, depth - 1);
+    subdivide(mid, b, depth - 1);
+  };
+  if (points.length) result.push(points[0]);
+  for (let i = 1; i < points.length; i++) subdivide(points[i - 1], points[i], 20);
+  return result;
 }
 
 // Trace each jump along its breakpoint, at the height of the upper plateau. Short

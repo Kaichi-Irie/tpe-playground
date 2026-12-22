@@ -334,16 +334,20 @@ progress::-moz-progress-bar { background: var(--accent); }
 .acquisition-note .line-key { padding: 8px 0 0; }
 .comparison { margin-top: 16px; margin-bottom: 20px; }
 .comparison-values { display: flex; flex-direction: column; gap: 4px; padding: 6px 14px 8px; font-size: var(--type-sm); }
-.comparison-values > span { display: inline-flex; align-items: center; gap: 8px; }
-.comparison-values i { width: 24px; border-top: 2.5px solid var(--comparison-current, var(--sampler-tpe)); }
-.comparison-values .comparison-random i { border-top: 2.5px dashed var(--sampler-random); }
+.comparison-values i { width: 24px; border-top: 2.5px solid var(--series-color); }
+.comparison-values [data-line="dashed"] i { border-top-style: dashed; }
+.comparison-values [data-line="dotted"] i { border-top-style: dotted; }
 .comparison-chart { position: relative; padding: 0 12px; max-width: 864px; margin-inline: auto; }
 .comparison-chart svg { font-size: var(--chart-base); display: block; width: 100%; }
-.tpe-progress-line { fill: none; stroke: var(--comparison-current, var(--sampler-tpe)); stroke-width: 3.2; }
-.random-progress-line { fill: none; stroke: var(--sampler-random); stroke-width: 2.5; stroke-dasharray: 7 5; }
+.progress-line { fill: none; stroke: var(--series-color); stroke-width: 2; }
+.progress-line[data-role="current"] { stroke-width: 3.2; }
+.progress-line[data-role="alternate"] { stroke-width: 2.5; }
+.progress-line[data-line="dashed"] { stroke-dasharray: 7 5; }
+.progress-line[data-line="dotted"] { stroke-dasharray: 2 3; }
 .comparison-cursor { stroke: var(--border); stroke-dasharray: 3 4; }
-.tpe-progress-point { fill: var(--comparison-current, var(--sampler-tpe)); }
-.random-progress-point { fill: var(--surface); stroke: var(--sampler-random); stroke-width: 2; }
+.progress-point { fill: var(--series-color); stroke: var(--surface); stroke-width: 1; }
+.progress-point[data-role="current"] { stroke: none; }
+.progress-point[data-role="alternate"] { fill: var(--surface); stroke: var(--series-color); stroke-width: 2; }
 @media (max-width: 700px) {
   .section-heading { padding-inline: 16px; }
   .advanced-controls { grid-template-columns: 1fr; gap: 14px; }
@@ -1025,9 +1029,6 @@ main > header.app-header { height: 56px; padding: 4px 0; gap: 16px; flex-wrap: n
 
 .play-3d { --constraint-boundary: #24715f; }
 [data-theme="dark"] .play-3d { --constraint-boundary: #83dfc4; }
-.comparison-values .comparison-third i { border-top: 2.5px dotted var(--acquisition); }
-.third-progress-line { fill: none; stroke: var(--acquisition); stroke-width: 2.5; stroke-dasharray: 2 3; }
-.third-progress-point { fill: var(--surface); stroke: var(--acquisition); stroke-width: 2; }
 
 .play-3d .scene-play-3d.is-top { touch-action: pan-y; cursor: crosshair; }
 .play-3d .scene-play-3d.is-top.is-pannable { touch-action: none; cursor: grab; }
@@ -1092,6 +1093,12 @@ main > header.app-header { height: 56px; padding: 4px 0; gap: 16px; flex-wrap: n
 .gp-sample-line { fill: none; stroke: var(--gp); stroke-opacity: .26; stroke-width: 1.2; stroke-linejoin: round; }
 .gp-mean-line { fill: none; stroke: var(--gp); stroke-width: 2.3; }
 .gp-acq-line { fill: none; stroke: var(--gp-acq); stroke-width: 1.8; }
+[data-sampler="random"] .sampler-toggle button[aria-pressed="true"] { background: var(--sampler-random); color: white; }
+[data-theme="dark"] [data-sampler="random"] .sampler-toggle button[aria-pressed="true"] { color: #111827; }
+[data-theme="dark"] [data-sampler="random"] .sampler-toggle button[aria-pressed="true"]:focus-visible { outline-color: #111827; }
+.random-point { fill: var(--sampler-random); }
+.random-legend .observations .swatch { background: var(--sampler-random); }
+.random-settings-note { margin: 0; color: var(--muted); font-size: var(--type-sm); }
 .gp-point { fill: var(--gp); }
 .gp-hover { pointer-events: none; }
 .gp-hover-line { stroke: var(--gp); stroke-opacity: .45; stroke-dasharray: 3 3; }
@@ -1136,14 +1143,10 @@ main > header.app-header { height: 56px; padding: 4px 0; gap: 16px; flex-wrap: n
 .comparison-scoreboard .comparison-num { min-width: 54px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .comparison-scoreboard tbody tr[data-best="true"] .comparison-num { font-weight: 700; color: var(--text); }
 .comparison-scoreboard tbody th:first-child { border-left: 3px solid transparent; padding-left: 6px; }
-.comparison-scoreboard tbody tr[data-current="true"] { background: color-mix(in srgb, var(--comparison-current, var(--sampler-tpe)) 10%, transparent); }
-.comparison-scoreboard tbody tr[data-current="true"] th:first-child { border-left-color: var(--comparison-current, var(--sampler-tpe)); }
-.comparison-viewing-tag { padding: 0 5px; border-radius: 999px; font-size: calc(var(--type-xs) * 0.85); font-weight: 600; line-height: 1.4; color: var(--comparison-current, var(--sampler-tpe)); border: 1px solid color-mix(in srgb, var(--comparison-current, var(--sampler-tpe)) 45%, transparent); background: color-mix(in srgb, var(--comparison-current, var(--sampler-tpe)) 12%, transparent); }
+.comparison-scoreboard tbody tr[data-current="true"] { background: color-mix(in srgb, var(--series-color) 10%, transparent); }
+.comparison-scoreboard tbody tr[data-current="true"] th:first-child { border-left-color: var(--series-color); }
+.comparison-viewing-tag { padding: 0 5px; border-radius: 999px; font-size: calc(var(--type-xs) * 0.85); font-weight: 600; line-height: 1.4; color: var(--series-color); border: 1px solid color-mix(in srgb, var(--series-color) 45%, transparent); background: color-mix(in srgb, var(--series-color) 12%, transparent); }
 .comparison-values .comparison-direction { align-self: flex-end; }
-.comparison-values .comparison-extra i { border-color: var(--series-color); }
-.comparison-values .comparison-extra[data-dashed] i { border-top-style: dashed; }
-.extra-progress-line { fill: none; stroke: var(--series-color); stroke-width: 2; stroke-dasharray: var(--series-dash); }
-.extra-progress-point { fill: var(--series-color); stroke: var(--surface); stroke-width: 1; }
 
 @media (701px <= width <= 800px) {
   .visual-workspace.play-2d .canvas-controls { flex-wrap: wrap; gap: 4px; }

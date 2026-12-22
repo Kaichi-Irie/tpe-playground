@@ -1,54 +1,71 @@
 import { memo, useMemo, useState } from "react";
-import { comparisonRun, currentRunLabel } from "./comparison";
+import { comparisonRun } from "./comparison";
 import { findObjectiveMinimum, type ObjectivePreset } from "./objectives";
 import { ComparePicker } from "./ComparePicker";
 import { PanelClose } from "./PanelClose";
 import { Help } from "./Help";
 import { HelpMath } from "./HelpMath";
-import { ProgressPlot, type ProgressSeries } from "./ProgressPlot";
-import { getSampler, type SamplerId, type CompareSamplerId, type SamplerPage } from "./samplers";
-import { randomOneParamTrials } from "./randomBaseline";
-import type { Proposal, Trial } from "./oneParamTpe";
+import { ProgressPlot, type ProgressLineStyle, type ProgressSeries } from "./ProgressPlot";
+import { getSampler, type SamplerId, type SamplerPage } from "./samplers";
+import type { Trial } from "./oneParamTpe";
 
-export const ProgressComparison = memo(function ProgressComparison({ baseline, trials, proposals, randomOnly, seed, objectivePreset, currentSampler = "tpe", currentLabel, comparedTrials, compare, onCompareChange, onFocusSampler, onSeek, active = true }: { baseline?: readonly Trial[]; trials: readonly Trial[]; proposals?: readonly Proposal[]; randomOnly: boolean; seed: number; objectivePreset: ObjectivePreset; currentSampler?: SamplerId; currentLabel?: string; comparedTrials?: readonly ComparedTrials<Trial>[]; compare?: readonly CompareSamplerId[]; onCompareChange?: (next: CompareSamplerId[]) => void; onFocusSampler?: (id: SamplerId) => void; onSeek?: (trial: number) => void; active?: boolean }) {
-  const showRandom = compare?.includes("random") ?? true;
+export const ProgressComparison = memo(function ProgressComparison({ trials, objectivePreset, currentSampler, currentLabel, comparedTrials, compare, onCompareChange, onFocusSampler, onSeek, active = true }: {
+  trials: readonly Trial[];
+  objectivePreset: ObjectivePreset;
+  currentSampler: SamplerId;
+  currentLabel: string;
+  comparedTrials: readonly ComparedTrials<Trial>[];
+  compare: readonly SamplerId[];
+  onCompareChange: (next: SamplerId[]) => void;
+  onFocusSampler?: (id: SamplerId) => void;
+  onSeek?: (trial: number) => void;
+  active?: boolean;
+}) {
   const minimum = useMemo(() => active ? findObjectiveMinimum(objectivePreset).y : 0, [active, objectivePreset]);
-  const randomTrials = useMemo(() => active && showRandom ? baseline ?? randomOneParamTrials(seed, objectivePreset) : [],
-    [active, showRandom, baseline, seed, objectivePreset]);
-  return <ComparisonPanel showRandom={showRandom} compareControls={compare && onCompareChange ? { page: "play-2d", selected: compare, onChange: onCompareChange } : undefined} trials={trials} currentSampler={currentSampler} currentLabel={currentLabel ?? (active ? currentRunLabel(proposals ?? [], randomOnly) : "")} randomTrials={randomTrials} comparedTrials={comparedTrials} onFocusSampler={onFocusSampler} onSeek={onSeek} active={active} minimum={minimum} />;
+  return <ComparisonPanel trials={trials} currentSampler={currentSampler} currentLabel={currentLabel} comparedTrials={comparedTrials} minimum={minimum}
+    compareControls={{ page: "play-2d", selected: compare, onChange: onCompareChange }} onFocusSampler={onFocusSampler} onSeek={onSeek} active={active} />;
 });
 
+// The Play search hooks keep the current sampler out of `compare`, so `comparedTrials` never repeats it.
 export type ComparedTrials<T> = { id: SamplerId; trials: readonly T[] };
 
 type MetricTrial = Trial & { feasible?: boolean };
 
-export function ComparisonPanel({ trials, currentLabel, currentSampler = "tpe", randomTrials, minimum, relative = true, approximate = false, constrained, extraSeries, comparedTrials, showRandom = true, compareControls, onFocusSampler, onSeek, active }: {
-  onFocusSampler?: (id: SamplerId) => void;
-  onSeek?: (trial: number) => void;
-  active?: boolean;
-  showRandom?: boolean;
-  compareControls?: { page: SamplerPage; selected: readonly CompareSamplerId[]; onChange: (next: CompareSamplerId[]) => void; constrained?: boolean };
+export function ComparisonPanel({ trials, currentLabel, currentSampler, comparedTrials, minimum, relative = true, approximate = false, constrained = false, alternate, compareControls, onFocusSampler, onSeek, active = true }: {
   trials: readonly MetricTrial[];
   currentLabel: string;
-  currentSampler?: SamplerId;
-  randomTrials: readonly MetricTrial[];
-  extraSeries?: readonly ProgressSeries[];
-  comparedTrials?: readonly ComparedTrials<MetricTrial>[];
-  constrained?: { flippedLabel: string; flippedTrials: readonly MetricTrial[] };
+  currentSampler: SamplerId;
+  comparedTrials: readonly ComparedTrials<MetricTrial>[];
   minimum: number;
   relative?: boolean;
   approximate?: boolean;
+  /** Uses feasible-only metrics. */
+  constrained?: boolean;
+  /** The current run repeated with its alternate setting, listed next to it. */
+  alternate?: { label: string; trials: readonly MetricTrial[] };
+  compareControls?: { page: SamplerPage; selected: readonly SamplerId[]; onChange: (next: SamplerId[]) => void };
+  onFocusSampler?: (id: SamplerId) => void;
+  onSeek?: (trial: number) => void;
+  active?: boolean;
 }) {
+  // Stays above the closed-panel return so reopening keeps the chosen metric.
   const [selectedMetric, setMetric] = useState<"best" | "regret">("best");
-  if (active === false) return <></>;
+  if (!active) return <></>;
   const metric = constrained ? "best" : selectedMetric;
   const runMetric = constrained ? "feasible" : metric === "regret" ? "regret" : relative ? "relative" : "absolute";
   const derive = (samples: readonly MetricTrial[]) => comparisonRun(
     samples.length > trials.length ? samples.slice(0, trials.length) : samples, minimum, runMetric,
   );
-  const current = derive(trials);
-  const random = showRandom ? derive(randomTrials) : undefined;
-  const flipped = constrained ? derive(constrained.flippedTrials) : undefined;
+  const currentDef = getSampler(currentSampler);
+  const series: ProgressSeries[] = [
+    { id: currentSampler, role: "current", label: currentLabel, colorToken: currentDef.colorToken, colorName: currentDef.colorName, line: "solid", ...derive(trials) },
+    ...(alternate ? [{ id: "alternate-filling", role: "alternate" as const, label: alternate.label, colorToken: "--acquisition", colorName: "purple", line: "dotted" as const, ...derive(alternate.trials) }] : []),
+    ...comparedTrials.map(({ id, trials: samples }) => {
+      const { label, colorToken, colorName, dashed } = getSampler(id);
+      const line: ProgressLineStyle = dashed ? "dashed" : "solid";
+      return { id, role: "comparison" as const, label, colorToken, colorName, line, ...derive(samples), onSelect: onFocusSampler ? () => onFocusSampler(id) : undefined };
+    }),
+  ];
   const title = metric === "best" ? "Best so far" : "Average regret";
   const definition = constrained ? "Minimum f(xᵢ) − f(x*) over feasible trials through trial t." : metric === "best"
     ? relative ? "minᵢ≤ₜ [f(xᵢ) − f(x*)] / f(x*)" : "minᵢ≤ₜ [f(xᵢ) − f(x*)]"
@@ -59,7 +76,7 @@ export function ComparisonPanel({ trials, currentLabel, currentSampler = "tpe", 
     : String.raw`\frac1t\sum_{i=1}^{t}${gap}`;
   return <section className="workspace comparison" aria-label="Search performance">
     <div className="section-heading"><h2>Performance</h2><PanelClose label="performance panel" /></div>
-    {compareControls && <ComparePicker page={compareControls.page} focus={currentSampler} selected={compareControls.selected} constrained={compareControls.constrained ?? Boolean(constrained)} onChange={compareControls.onChange} />}
+    {compareControls && <ComparePicker page={compareControls.page} focus={currentSampler} selected={compareControls.selected} constrained={constrained} onChange={compareControls.onChange} />}
     <div className="comparison-toolbar">
       <div className="comparison-controls" role="group" aria-label="Comparison metric">
         <button type="button" aria-pressed={metric === "best"} onClick={() => setMetric("best")}>Best so far</button>
@@ -74,20 +91,9 @@ export function ComparisonPanel({ trials, currentLabel, currentSampler = "tpe", 
         The logarithmic scale adjusts to the displayed history. Values below its lower bound are drawn at the bottom.
       </Help>
     </div>
-    <ProgressPlot title={title} definition={definition}
-      tpe={current.values}
+    <ProgressPlot title={title} definition={definition} series={series}
       curve={metric === "regret" ? "line" : "step"}
       metricLabel={metric === "regret" ? "Avg regret" : relative ? "Rel. gap" : "Gap"}
-      tpeBest={current.bestValues}
-      tpeFeasible={current.feasibleCounts}
-      random={random?.values}
-      randomBest={random?.bestValues}
-      randomFeasible={random?.feasibleCounts}
-      extraSeries={[...(extraSeries ?? []), ...(comparedTrials ?? []).map(({ id, trials: samples }) => ({
-        ...getSampler(id), ...derive(samples), onSelect: onFocusSampler ? () => onFocusSampler(id) : undefined,
-      }))]}
-      third={constrained && flipped ? { label: constrained.flippedLabel, ...flipped } : undefined}
-      onSeek={onSeek} active={active}
-      currentLabel={currentLabel} currentSampler={currentSampler} />
+      onSeek={onSeek} />
   </section>;
 }

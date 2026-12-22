@@ -143,6 +143,8 @@ it("renders the About guide with four headings, algorithm rows, and reading link
   expect(article).toContain('<a href="#lab">Lab</a>');
   expect(article).toContain('<a href="#play-2d">Play 2D</a>');
   expect(article).toContain('<a href="#play-3d">Play 3D</a>');
+  expect(article).toContain("Run TPE, GP, or Random on one-dimensional objectives.");
+  expect(article).toContain("Run TPE, GP, CMA-ES, or Random on two-dimensional surfaces.");
   expect(article).toContain("<strong>joint</strong>");
   expect(article).toContain("<strong>Settings → Share link</strong>");
   expect(article).toContain('aria-labelledby="algorithms-heading"');
@@ -265,13 +267,25 @@ it.each(["", "seed=42"])("starts explicit Play 3D settings (%s) at trial zero wi
   expect(html).not.toContain('class="observation-target-play-3d"');
 });
 
+it("opens shared Play 2D with Random", () => {
+  const html = renderToStaticMarkup(<App initialRoute={{ page: "play-2d", share: new URLSearchParams("sampler=random") }} />);
+  expect(html).toMatch(/aria-pressed="true"[^>]*>Random<\/button>/);
+  expect(html).toContain("Random · trial 1");
+  const legend = html.match(/<div class="legend random-legend"[^>]*>(.*?)<\/div>/)?.[1] ?? "";
+  expect(legend.match(/<button /g)).toHaveLength(2);
+  expect(legend).toContain("Objective f(x)");
+  expect(legend).toContain("Observations");
+  for (const text of ["Good KDE", "Probability density", "Reset model defaults", "Optuna preset"]) expect(html).not.toContain(text);
+  expect(html).toContain('Share<span class="share-search-link-word"> link</span>');
+});
+
 it("keeps the default Play 2D visit at trial zero", () => {
   const html = renderToStaticMarkup(<App initialRoute={{ page: "play-2d", share: null }} />);
   expect(html).toContain("Trial 0 / 200");
   expect(html).not.toContain("Trial 10 / 200");
 });
 
-it.each(["sampler=cmaes", "sampler=gp&constraint=disk", "startupTrials=200"])("omits the shortcut for %s", (params) => {
+it.each(["sampler=random", "sampler=cmaes", "sampler=gp&constraint=disk", "startupTrials=200"])("omits the shortcut for %s", (params) => {
   const html = renderToStaticMarkup(<App initialRoute={{ page: "play-3d", share: new URLSearchParams(params) }} />);
   expect(html).not.toContain("startup-shortcut");
 });

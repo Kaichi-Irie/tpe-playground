@@ -61,10 +61,18 @@ export interface Play3DPlotProps extends Play3DSceneInput {
   onCameraChange?: (camera: Play3DCamera) => void;
 }
 
+function useCameraFrame() {
+  const cameraFrame = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
+  }, []);
+  return cameraFrame;
+}
+
 export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
   const { viewMode, setViewMode, onRotate, rotateGuideId, initialCamera, onCameraChange, setInspection, constraintPreset,
     sampler, model, gpModel, cmaEsModel, gpAcquisitionName, proposal, nextPoint, visible, gpVisible, cmaEsVisible } = props;
-  const isGp = sampler === "gp", isCmaEs = sampler === "cmaes";
+  const isGp = sampler === "gp", isCmaEs = sampler === "cmaes", isRandom = sampler === "random";
   const constrained = constraintPreset !== "none";
   const showRotateGuide = !!rotateGuideId;
   const { ref: sceneRef, width: sceneWidth, height: sceneHeight, typeScale, measured } = usePlotSize();
@@ -84,11 +92,8 @@ export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
   const [focusedCandidate, setFocusedCandidate] = useState<number | null>(null);
   useEffect(() => setFocusedCandidate(null), [sampler]);
   const drag = useRef<{ x: number; y: number; id: number } | null>(null);
-  const cameraFrame = useRef<number | null>(null);
+  const cameraFrame = useCameraFrame();
   const pendingRotation = useRef({ yaw: 0, pitch: 0 });
-  useEffect(() => () => {
-    if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
-  }, []);
   function flushRotation() {
     if (cameraFrame.current !== null) cancelAnimationFrame(cameraFrame.current);
     cameraFrame.current = null;
@@ -109,7 +114,7 @@ export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
   const { x: viewX, width: fitWidth } = perspectiveBox;
   const chartZoom = isTop ? 1 : fitWidth / sceneWidth;
   const labelScale = chartZoom * typeScale;
-  const heightLabel = isGp ? "Height · 1" : isCmaEs && (!cmaEsModel || !cmaEsVisible.ellipse) ? "Objective · 1" : "Objective / Density · 1";
+  const heightLabel = isGp ? "Height · 1" : isRandom || (isCmaEs && (!cmaEsModel || !cmaEsVisible.ellipse)) ? "Objective · 1" : "Objective / Density · 1";
   const heightLabelRef = useRef<SVGTextElement>(null);
   const [heightLabelWidth, setHeightLabelWidth] = useState(0);
   useLayoutEffect(() => {
@@ -174,8 +179,8 @@ export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
     const p = projectTrial(trial.x1, trial.x2, trial.value);
     if (isTop && !topLayout.contains(p.x, p.y)) return null;
     const group = cmaEsModel ? (highlightedGenIds?.has(trial.id) ? " · Highlighted generation" : "")
-      : isGp ? "" : !model?.hasPartition ? " · Unclassified" : model.goodIds.has(trial.id) ? " · Good" : " · Bad";
-    const feasibility = !model || constraintPreset === "none" ? "" : trial.violation === 0 ? " · Feasible" : ` · Infeasible · violation ${trial.violation.toPrecision(3)}`;
+      : isGp || isRandom ? "" : !model?.hasPartition ? " · Unclassified" : model.goodIds.has(trial.id) ? " · Good" : " · Bad";
+    const feasibility = (!model && !isRandom) || constraintPreset === "none" ? "" : trial.violation === 0 ? " · Feasible" : ` · Infeasible · violation ${trial.violation.toPrecision(3)}`;
     const label = `Trial ${trial.id}${group}${feasibility} · x₁ = ${trial.x1.toFixed(2)}, x₂ = ${trial.x2.toFixed(2)} · f(x) = ${trial.value.toFixed(3)}`;
     return <circle key={`trial-${trial.id}`} cx={p.x} cy={p.y} r={4.5} className="observation-target-play-3d" tabIndex={0} aria-label={label} {...markerEvents(label)}><title>{label}</title></circle>;
   }) : null;
@@ -354,7 +359,7 @@ export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
   const markers = <>{markerTargets}{candidateInspector}{proposalLabel && <g className="proposal-play-3d" aria-label={proposalLabel}><title>{proposalLabel}</title></g>}{optimumMarker}{meanMarker}</>;
   return <>
     <Play3DCanvas ready={measured} items={scene} floor={isTop ? emptyFloor : floor} viewBox={viewBox} clipRect={isTop ? topClip : undefined} floorOutline={floorOutline} />
-    <svg className={`scene-play-3d${isTop ? " is-top" : ""}${pannable ? " is-pannable" : ""}`} ref={sceneRef} viewBox={sceneBox} style={{ "--chart-zoom": chartZoom } as CSSProperties} role="group" aria-label={isCmaEs ? `Interactive ${isTop ? "top-down" : "3D"} objective and CMA-ES view` : isGp ? `Interactive ${isTop ? "top-down" : "3D"} objective and GP view` : isTop ? "Interactive top-down objective and density contours" : "Interactive 3D landscape and KDE surfaces"} data-guide-target={showRotateGuide || undefined} aria-describedby={showRotateGuide ? `view-help ${rotateGuideId}` : "view-help"} tabIndex={0}
+    <svg className={`scene-play-3d${isTop ? " is-top" : ""}${pannable ? " is-pannable" : ""}`} ref={sceneRef} viewBox={sceneBox} style={{ "--chart-zoom": chartZoom } as CSSProperties} role="group" aria-label={isCmaEs ? `Interactive ${isTop ? "top-down" : "3D"} objective and CMA-ES view` : isGp ? `Interactive ${isTop ? "top-down" : "3D"} objective and GP view` : isRandom ? `Interactive ${isTop ? "top-down" : "3D"} objective and Random view` : isTop ? "Interactive top-down objective and density contours" : "Interactive 3D landscape and KDE surfaces"} data-guide-target={showRotateGuide || undefined} aria-describedby={showRotateGuide ? `view-help ${rotateGuideId}` : "view-help"} tabIndex={0}
       onPointerDown={onScenePointerDown} onPointerMove={onScenePointerMove}
       onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag}
       onPointerLeave={(event) => {
@@ -364,7 +369,7 @@ export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
       }}
       onClick={(event) => { if (isTop && !topDidPan.current) inspectAt(event); }}
       onKeyDown={onSceneKeyDown}>
-      <title>{isCmaEs ? "Objective, CMA-ES Gaussian distribution and mean path" : isGp ? "Objective and GP mean, uncertainty and acquisition" : isTop ? "Objective and density contours viewed from above" : "Objective landscape, good and bad densities, and optional log density ratio"}</title>
+      <title>{isCmaEs ? "Objective, CMA-ES Gaussian distribution and mean path" : isGp ? "Objective and GP mean, uncertainty and acquisition" : isRandom ? "Objective and uniform random observations" : isTop ? "Objective and density contours viewed from above" : "Objective landscape, good and bad densities, and optional log density ratio"}</title>
       {isTop ? <>
         <defs><clipPath id={topClipId}><rect {...topClip} /></clipPath></defs>
         <g clipPath={`url(#${topClipId})`}>{markers}</g>
