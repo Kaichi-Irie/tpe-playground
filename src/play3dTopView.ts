@@ -1,5 +1,6 @@
 import { scalarContours } from "./contours";
 import type { Play3DSceneItem, Play3DSurfaceLayer } from "./play3dScene";
+import { createPotentialNormalizer, tpePotential } from "./tpePotential";
 import type { createTwoParamObjectiveView } from "./twoParamObjectiveView";
 import type { buildTwoParamView } from "./twoParamTpe";
 import type { buildTwoParamGpView } from "./twoParamGp";
@@ -45,8 +46,10 @@ type ObjectiveView = ReturnType<typeof createTwoParamObjectiveView>;
 const fields = [
   { key: "bad", peak: 0.34, label: "g(x)" },
   { key: "good", peak: 0.42, label: "ℓ(x)" },
-  { key: "acquisition", peak: 0.32, label: "log ℓ/g" },
+  { key: "acquisition", peak: 0.44, label: "−log ℓ/g" },
 ] as const;
+const attractiveContourLevels = [-0.2, -0.4, -0.6, -0.8];
+const repulsiveContourLevels = [0.2, 0.4, 0.6, 0.8];
 type FieldVisibility = Record<(typeof fields)[number]["key"], boolean>;
 
 export function formatTopInspection(
@@ -59,7 +62,11 @@ export function formatTopInspection(
   const parts = [`x₁ = ${x1.toFixed(3)}, x₂ = ${x2.toFixed(3)}`, `f(x) = ${values.objective.toPrecision(4)}`];
   if (feasible && !feasible(x1, x2)) parts.push("Infeasible");
   if (model.hasDensities) {
-    for (const { key, label } of fields) if (visible[key]) parts.push(`${label} = ${values[key].toPrecision(4)}`);
+    for (const { key, label } of fields) {
+      if (!visible[key]) continue;
+      const value = key === "acquisition" ? tpePotential(values.acquisition) : values[key];
+      parts.push(`${label} = ${value.toPrecision(4)}`);
+    }
   }
   return parts.join(" · ");
 }
@@ -105,16 +112,42 @@ export function createTopFieldItems(model: Model, visible: FieldVisibility) {
   if (!model.hasDensities) return items;
   for (const { key, peak } of fields) {
     if (!visible[key]) continue;
+    if (key === "acquisition") {
+      let low = Infinity, high = -Infinity;
+      for (const row of model.grid) for (const point of row) {
+        low = Math.min(low, point.acquisition);
+        high = Math.max(high, point.acquisition);
+      }
+      if (!Number.isFinite(low) || !Number.isFinite(high) || Math.max(Math.abs(low), Math.abs(high)) <= 0) continue;
+      const signed = createPotentialNormalizer(low, high);
+      const signedAt = (point: Model["grid"][number][number]) => signed(point.acquisition);
+      for (let i = 0; i < model.grid.length - 1; i++) for (let j = 0; j < model.grid[i].length - 1; j++) {
+        const a = model.grid[i][j], b = model.grid[i + 1][j], c = model.grid[i + 1][j + 1], d = model.grid[i][j + 1];
+        const s = (signedAt(a) + signedAt(b) + signedAt(c) + signedAt(d)) / 4;
+        const mag = Math.abs(s);
+        if (mag < 0.02) continue;
+        items.push({
+          id: `acquisition-cell-${i}-${j}`, depth: 0, kind: "quad", layer: "acquisition",
+          polarity: s < 0 ? "attractive" : "repulsive",
+          alpha: peak * mag,
+          points: [a.x1, a.x2, c.x1, c.x2],
+        });
+      }
+      const addContours = (levels: readonly number[], polarity: "attractive" | "repulsive" | "neutral") => {
+        scalarContours(model.grid, levels, signedAt).forEach(({ a, b }, index) => {
+          items.push({ id: `acquisition-${polarity}-iso-${index}`, depth: 0, kind: "field-contour", layer: "acquisition", polarity, points: [a.x1, a.x2, b.x1, b.x2] });
+        });
+      };
+      addContours(attractiveContourLevels, "attractive");
+      addContours(repulsiveContourLevels, "repulsive");
+      if (low < 0 && high > 0) addContours([0], "neutral");
+      continue;
+    }
     let high = -Infinity;
     for (const row of model.grid) for (const point of row) high = Math.max(high, point[key]);
-    const positiveAcquisition = key === "acquisition" && high > 0;
-    const scaleLow = model.scales[key][0];
-    const low = positiveAcquisition ? Math.max(scaleLow, 0) : scaleLow;
+    const low = model.scales[key][0];
     if (high <= low) continue;
-    const valueAt = (point: Model["grid"][number][number]) => {
-      const value = positiveAcquisition ? Math.max(point[key], 0) : point[key];
-      return (value - low) / (high - low);
-    };
+    const valueAt = (point: Model["grid"][number][number]) => (point[key] - low) / (high - low);
     appendField(model.grid, key, peak, valueAt, items, items);
   }
   return items;

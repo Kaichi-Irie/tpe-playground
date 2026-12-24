@@ -39,7 +39,12 @@ const layers: readonly PlotLayerItem<Layer>[] = [
   { key: "bad", label: "Bad KDE g(x)", short: "Bad" },
   { key: "observations", label: "Observations", short: "Points" },
   { key: "candidates", label: "Candidates", short: "Cand." },
-  { key: "acquisition", label: "Acquisition", short: "Acq" },
+  {
+    key: "acquisition",
+    label: "Potential (−log ℓ/g)",
+    short: "−log ℓ/g",
+    title: "Negated acquisition −log(ℓ/g): lower blue valleys are preferred (ℓ > g); higher red ridges are avoided (g > ℓ)",
+  },
 ];
 const cmaEsLayers = ([
   { key: "objective", label: "Objective contours", short: "f(x)" },
@@ -246,7 +251,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
         items={randomLayers.map((item) => item.key === "observations" && constrained
           ? { ...item, label: "Observations · ✕ infeasible", ariaLabel: "Observations · ✕ infeasible" } : item)}
         onToggle={(key) => { setRandomVisible((current) => ({ ...current, [key]: !current[key] })); setInspection(""); }} />
-      : <PlotLegend ariaLabel="Play 3D plot layers" visible={visible}
+      : <PlotLegend ariaLabel="Play 3D plot layers" className="tpe-legend" visible={visible}
         items={layers.map((item) => {
           if (item.key === "observations" && constrained) return { ...item, label: "Observations · ✕ infeasible" };
           if (item.key === "acquisition" && guideAcquisition) return { ...item, guideTarget: true, describedBy: guide.textId };
@@ -271,12 +276,13 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
         <p>{constrained ? "The diamond marks the constrained optimum and the boundary outlines the feasible region. ✕ marks infeasible trials." : "The diamond marks the optimum (estimated for Multimodal)."}{isTop ? "" : " Heights follow the Linear or Log1p scale; hover shows original values."}</p>
       </> : isTop ? <>
         <p>Hover or tap the map to inspect coordinates and values. Use + / − to zoom, then drag or use arrow keys to pan.</p>
-        <p>Lines trace equal values of the objective and visible fitted layers. Stronger shading marks higher values within each fitted layer. When Acquisition has positive values, it highlights regions where ℓ(x) &gt; g(x).</p>
+        <p>Lines trace equal values of the objective and visible fitted layers. Stronger shading marks higher density for ℓ(x) and g(x). Potential (−log ℓ/g) flips the acquisition sign so blue valleys mark preferred regions (ℓ &gt; g), red dashed ridges mark avoided regions (g &gt; ℓ), and the neutral boundary marks ℓ = g.</p>
         <p>{constrained ? "The diamond (or dashed plateau) marks the constrained optimum and the boundary outlines the feasible region. ✕ marks infeasible trials. KDEs appear after 2 observations if Good has trials or a prior." : "The diamond (or dashed plateau) marks the optimum. KDEs appear after 2 observations."} The hollow marker is the next evaluation. {mode === "univariate" ? "When TPE proposes, axis ticks show per-coordinate candidates and dashed lines combine their winners." : "When TPE proposes, dots show sampled candidates and the ringed anchor marks the winner."}</p>
       </> : <>
       <p>Drag or use arrow keys to rotate; + / − to zoom. Hover the surface or focus an observation to read its values.</p>
       <p>The faint surface is the objective; {constrained ? "the diamond (or dashed plateau) marks the constrained optimum and the boundary outlines the feasible region. ✕ marks infeasible trials. KDEs appear after 2 observations if Good has trials or a prior." : "the diamond (or dashed plateau) marks the optimum. KDEs appear after 2 observations."} The hollow marker is the next evaluation. {mode === "univariate" ? "When TPE proposes, axis ticks show per-coordinate candidates and dashed floor lines combine their winners." : "When TPE proposes, floor dots show sampled candidates and the ringed anchor marks the winner."}</p>
-      <p>Heights are rescaled to share one view: Linear keeps relative heights; Log1p expands the valley floor. Scaling never changes the optimizer, and hover shows original values.</p>
+      <p>Potential (−log ℓ/g) flips the acquisition sign to match minimization: blue valleys dip below the neutral midpoint where ℓ &gt; g (preferred), and red ridges rise above it where g &gt; ℓ (avoided).</p>
+      <p>Objective heights are rescaled to share one view: Linear keeps relative heights; Log1p expands the valley floor. Scaling never changes the optimizer, and hover shows original values.</p>
       </>}
     </div></details>
     </div>
@@ -299,7 +305,9 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
       setConstraintHint(false);
       if (keyboard) guide.workspaceRef.current?.querySelector<HTMLElement>(".settings-toggle")?.focus();
     }} />}
-    {!overlays.suppressGuide && guide.active && (guide.active !== "rotate" || showRotateGuide) && <LabHintBubble textId={guide.textId} message={playGuides[guide.active].action} phase="action" placement="bottom" onDismiss={guide.dismiss} />}
+    {!overlays.suppressGuide && guide.active && (guide.active !== "rotate" || showRotateGuide) && <LabHintBubble textId={guide.textId}
+      message={guide.active === "acquisition" ? "Turn on Potential (−log ℓ/g) to see the negated acquisition. TPE favors the lowest blue valleys." : playGuides[guide.active].action}
+      phase="action" placement="bottom" onDismiss={guide.dismiss} />}
     </div>
     <div className="scene-inspection" aria-live="polite">{seekTarget === null ? inspection : <>Moving to trial {seekTarget}… <button type="button" onClick={cancelSeek}>Cancel</button></>}</div>
     </div>

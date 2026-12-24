@@ -1,5 +1,6 @@
 import type { Play3DSceneItem } from "./play3dScene";
 import type { TwoParamProjectedPoint } from "./projectTwoParamSurface";
+import { tpePotential } from "./tpePotential";
 import type { TwoParamProposal } from "./twoParamTpe";
 
 const axisCandidateTickLength = 0.38;
@@ -35,7 +36,7 @@ export function buildPlay3DCandidateScene(
     proposal.candidates.forEach((candidate, index) => {
       const selected = index === proposal.selectedCandidateIndex;
       const p = project(candidate.x1, candidate.x2, 0);
-      const label = `${selected ? "Selected candidate" : "Candidate"} ${index + 1} · x₁ = ${candidate.x1.toFixed(2)}, x₂ = ${candidate.x2.toFixed(2)} · log ℓ/g = ${candidate.logRatio.toFixed(3)}`;
+      const label = `${selected ? "Selected candidate" : "Candidate"} ${index + 1} · x₁ = ${candidate.x1.toFixed(2)}, x₂ = ${candidate.x2.toFixed(2)} · −log ℓ/g = ${tpePotential(candidate.logRatio).toFixed(3)}`;
       const item: Play3DSceneItem = {
         id: `candidate-${index}`,
         kind: "candidate",
@@ -60,7 +61,7 @@ export function buildPlay3DCandidateScene(
     if (x1Selected && x2Selected) {
       inspectorEntries.push({
         id: "candidate-winners",
-        label: `Selected candidates · x₁ #${selectedX1Index + 1} = ${x1Selected.value.toFixed(2)} (log ℓ/g = ${x1Selected.logRatio.toFixed(3)}) · x₂ #${selectedX2Index + 1} = ${x2Selected.value.toFixed(2)} (log ℓ/g = ${x2Selected.logRatio.toFixed(3)})`,
+        label: `Selected candidates · x₁ #${selectedX1Index + 1} = ${x1Selected.value.toFixed(2)} (−log ℓ/g = ${tpePotential(x1Selected.logRatio).toFixed(3)}) · x₂ #${selectedX2Index + 1} = ${x2Selected.value.toFixed(2)} (−log ℓ/g = ${tpePotential(x2Selected.logRatio).toFixed(3)})`,
         x: combinedFloor.x,
         y: combinedFloor.y,
         selected: true,
@@ -70,7 +71,7 @@ export function buildPlay3DCandidateScene(
       const selected = index === selectedX1Index;
       const start = project(candidate.value, -5, 0);
       const end = project(candidate.value, -5 + tickOffset, 0);
-      const label = `${selected ? "Selected x₁ candidate" : "x₁ candidate"} ${index + 1} · x₁ = ${candidate.value.toFixed(2)} · log ℓ/g = ${candidate.logRatio.toFixed(3)}`;
+      const label = `${selected ? "Selected x₁ candidate" : "x₁ candidate"} ${index + 1} · x₁ = ${candidate.value.toFixed(2)} · −log ℓ/g = ${tpePotential(candidate.logRatio).toFixed(3)}`;
       const item: Play3DSceneItem = {
         id: `candidate-x1-${index}`,
         kind: "axis-candidate",
@@ -89,7 +90,7 @@ export function buildPlay3DCandidateScene(
       const selected = index === selectedX2Index;
       const start = project(-5, candidate.value, 0);
       const end = project(-5 + tickOffset, candidate.value, 0);
-      const label = `${selected ? "Selected x₂ candidate" : "x₂ candidate"} ${index + 1} · x₂ = ${candidate.value.toFixed(2)} · log ℓ/g = ${candidate.logRatio.toFixed(3)}`;
+      const label = `${selected ? "Selected x₂ candidate" : "x₂ candidate"} ${index + 1} · x₂ = ${candidate.value.toFixed(2)} · −log ℓ/g = ${tpePotential(candidate.logRatio).toFixed(3)}`;
       const item: Play3DSceneItem = {
         id: `candidate-x2-${index}`,
         kind: "axis-candidate",
