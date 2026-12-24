@@ -238,3 +238,27 @@ it("paints diverging TPE potential triangles, Top View quads, and solid/dashed c
     vi.unstubAllGlobals();
   }
 });
+
+it("chains adjacent dashed potential contour segments into one subpath so dashes do not restart per segment", () => {
+  const ops: string[] = [];
+  const ctx = {
+    setTransform: vi.fn(), clearRect: vi.fn(), beginPath: vi.fn(), closePath: vi.fn(),
+    moveTo: (x: number, y: number) => ops.push(`M ${x},${y}`),
+    lineTo: (x: number, y: number) => ops.push(`L ${x},${y}`),
+    fillStyle: "", strokeStyle: "", globalAlpha: 1, lineWidth: 0,
+    setLineDash: vi.fn(), stroke: vi.fn(),
+  };
+  const canvas = { clientWidth: 100, clientHeight: 100, getContext: () => ctx } as unknown as HTMLCanvasElement;
+  vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: (token: string) => token }));
+  try {
+    drawScene(canvas, [
+      // Three connected short segments supplied out of order and with reversed direction on the middle edge.
+      { id: "s1", kind: "field-contour", layer: "acquisition", polarity: "repulsive", depth: 0, points: [2, 0, 4, 0] },
+      { id: "s2", kind: "field-contour", layer: "acquisition", polarity: "repulsive", depth: 0, points: [2, 0, 0, 0] },
+      { id: "s3", kind: "field-contour", layer: "acquisition", polarity: "repulsive", depth: 0, points: [4, 0, 6, 0] },
+    ], [], { x: 0, y: 0, width: 100, height: 100 });
+    expect(ops).toEqual(["M 0,0", "L 2,0", "L 4,0", "L 6,0"]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

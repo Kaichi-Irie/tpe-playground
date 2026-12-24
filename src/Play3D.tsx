@@ -282,7 +282,7 @@ export default function Play3D({ sharedSettings = null, initialViewMode = "3d", 
       <p>Drag or use arrow keys to rotate; + / − to zoom. Hover the surface or focus an observation to read its values.</p>
       <p>The faint surface is the objective; {constrained ? "the diamond (or dashed plateau) marks the constrained optimum and the boundary outlines the feasible region. ✕ marks infeasible trials. KDEs appear after 2 observations if Good has trials or a prior." : "the diamond (or dashed plateau) marks the optimum. KDEs appear after 2 observations."} The hollow marker is the next evaluation. {mode === "univariate" ? "When TPE proposes, axis ticks show per-coordinate candidates and dashed floor lines combine their winners." : "When TPE proposes, floor dots show sampled candidates and the ringed anchor marks the winner."}</p>
       <p>Potential (−log ℓ/g) flips the acquisition sign to match minimization: blue valleys dip below the neutral midpoint where ℓ &gt; g (preferred), and red ridges rise above it where g &gt; ℓ (avoided).</p>
-      <p>Heights are rescaled to share one view: Linear keeps relative heights; Log1p expands the valley floor. Scaling never changes the optimizer, and hover shows original values.</p>
+      <p>Objective heights are rescaled to share one view: Linear keeps relative heights; Log1p expands the valley floor. Scaling never changes the optimizer, and hover shows original values.</p>
       </>}
     </div></details>
     </div>

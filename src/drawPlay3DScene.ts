@@ -19,6 +19,54 @@ export function canvasPixelRatio(width: number, height: number, dpr: number) {
 export type Play3DFloor = readonly (readonly [number, number, number, number])[];
 export type FloorOutline = readonly { x: number; y: number }[];
 
+function strokeChainedSegments(ctx: CanvasRenderingContext2D, segments: readonly (readonly [number, number, number, number])[]) {
+  const keyOf = (x: number, y: number) => `${Math.round(x * 1e3)},${Math.round(y * 1e3)}`;
+  const adj = new Map<string, number[]>();
+  const link = (key: string, index: number) => {
+    const list = adj.get(key);
+    if (list) list.push(index);
+    else adj.set(key, [index]);
+  };
+  segments.forEach(([ax, ay, bx, by], index) => {
+    link(keyOf(ax, ay), index);
+    link(keyOf(bx, by), index);
+  });
+  const used = new Uint8Array(segments.length);
+  const extend = (startX: number, startY: number): [number, number][] => {
+    const points: [number, number][] = [];
+    let x = startX, y = startY;
+    while (true) {
+      const neighbors = adj.get(keyOf(x, y));
+      let nextIndex = -1;
+      if (neighbors) {
+        for (const index of neighbors) {
+          if (!used[index]) { nextIndex = index; break; }
+        }
+      }
+      if (nextIndex === -1) break;
+      used[nextIndex] = 1;
+      const [ax, ay, bx, by] = segments[nextIndex];
+      const matchA = keyOf(ax, ay) === keyOf(x, y);
+      x = matchA ? bx : ax;
+      y = matchA ? by : ay;
+      points.push([x, y]);
+    }
+    return points;
+  };
+  ctx.beginPath();
+  for (let i = 0; i < segments.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const [ax, ay, bx, by] = segments[i];
+    const backward = extend(ax, ay).reverse();
+    const forward = extend(bx, by);
+    const chain: [number, number][] = [...backward, [ax, ay], [bx, by], ...forward];
+    ctx.moveTo(chain[0][0], chain[0][1]);
+    for (let k = 1; k < chain.length; k++) ctx.lineTo(chain[k][0], chain[k][1]);
+  }
+  ctx.stroke();
+}
+
 export function drawScene(canvas: HTMLCanvasElement, items: readonly Play3DSceneItem[], floor: Play3DFloor, viewBox: Play3DViewBox, clipRect?: Play3DViewBox, floorOutline?: FloorOutline) {
   const width = canvas.clientWidth, height = canvas.clientHeight;
   if (!width || !height) return "hidden";
@@ -75,15 +123,21 @@ export function drawScene(canvas: HTMLCanvasElement, items: readonly Play3DScene
     "gp-acquisition": { token: "--gp-acq", alpha: 0.8, width: 1.1 },
   };
   let lineStyle: string | undefined;
+  let dashedSegments: [number, number, number, number][] = [];
   const flushContour = () => {
     if (!lineStyle) return;
     const { token, alpha, width, dash } = lineStyles[lineStyle];
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = color(token);
     ctx.lineWidth = width / fit.scale;
-    if (dash) ctx.setLineDash([dash[0] / fit.scale, dash[1] / fit.scale]);
-    ctx.stroke();
-    if (dash) ctx.setLineDash([]);
+    if (dash) {
+      ctx.setLineDash([dash[0] / fit.scale, dash[1] / fit.scale]);
+      strokeChainedSegments(ctx, dashedSegments);
+      ctx.setLineDash([]);
+      dashedSegments = [];
+    } else {
+      ctx.stroke();
+    }
     lineStyle = undefined;
   };
   for (const item of items) {
@@ -93,11 +147,12 @@ export function drawScene(canvas: HTMLCanvasElement, items: readonly Play3DScene
           : item.kind;
       if (lineStyle !== nextStyle) {
         flushContour();
-        ctx.beginPath();
         lineStyle = nextStyle;
+        if (!lineStyles[nextStyle].dash) ctx.beginPath();
       }
       const [ax, ay, bx, by] = item.points;
-      ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
+      if (lineStyles[nextStyle].dash) dashedSegments.push([ax, ay, bx, by]);
+      else { ctx.moveTo(ax, ay); ctx.lineTo(bx, by); }
       continue;
     }
     flushContour();
