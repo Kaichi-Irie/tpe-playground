@@ -13,6 +13,7 @@ import { useMemo } from "react";
 import { getTwoParamObjective, type buildTwoParamView, type TwoParamObjectivePreset, type TwoParamProposal } from "./twoParamTpe";
 import { buildCmaEsBell, buildCmaEsScene } from "./play3dCmaEsScene";
 import { buildPlay3DCandidateScene } from "./play3dTpeScene";
+import { createPotentialNormalizer, tpePotential } from "./tpePotential";
 
 const noTrials = [] as const;
 const densityLayers = ["good", "bad", "acquisition"] as const;
@@ -74,12 +75,18 @@ export function usePlay3DScene(props: Play3DSceneInput, layout: Layout) {
   const objectiveMesh = useMemo(() => isTop || !objectiveVisible ? [] : twoParamSurfaceMesh(objectiveView.grid, objectiveView.stepped ? 1 : stride,
     (point) => objectiveHeight(point.objective)), [isTop, objectiveVisible, objectiveView, stride, heightScale]);
   const densityMeshes = useMemo(() => measurePlay3D("density-grid-mesh", () => {
-    const mesh = (key: "good" | "bad" | "acquisition") => {
+    const mesh = (key: "good" | "bad") => {
       if (isTop || !visible[key] || !model?.hasDensities) return [];
       const [low, high] = model.scales[key];
       return twoParamSurfaceMesh(model.grid, stride, (point) => (point[key] - low) / (high - low));
     };
-    return { good: mesh("good"), bad: mesh("bad"), acquisition: mesh("acquisition") };
+    const acquisition = () => {
+      if (isTop || !visible.acquisition || !model?.hasDensities) return [];
+      const [low, high] = model.scales.acquisition;
+      const signed = createPotentialNormalizer(low, high);
+      return twoParamSurfaceMesh(model.grid, stride, (point) => 0.5 + 0.5 * signed(point.acquisition), (point) => signed(point.acquisition));
+    };
+    return { good: mesh("good"), bad: mesh("bad"), acquisition: acquisition() };
   }), [isTop, model, stride, visible.good, visible.bad, visible.acquisition]);
   const preparedObjective = useMemo(() => measurePlay3D("objective-surface-prepare", () =>
     prepareSurface(setInspection, objectiveMesh, "objective", "Objective contours", objectiveDefinition.evaluate, objectiveView.feasible)),
@@ -87,7 +94,7 @@ export function usePlay3DScene(props: Play3DSceneInput, layout: Layout) {
   const preparedDensities = useMemo(() => measurePlay3D("density-surface-prepare", () => ({
     good: prepareSurface(setInspection, densityMeshes.good, "good", "Good KDE ℓ(x)", (x1, x2) => model?.evaluate(x1, x2).good ?? 0),
     bad: prepareSurface(setInspection, densityMeshes.bad, "bad", "Bad KDE g(x)", (x1, x2) => model?.evaluate(x1, x2).bad ?? 0),
-    acquisition: prepareSurface(setInspection, densityMeshes.acquisition, "acquisition", "Acquisition", (x1, x2) => model?.evaluate(x1, x2).acquisition ?? 0),
+    acquisition: prepareSurface(setInspection, densityMeshes.acquisition, "acquisition", "Potential (−log ℓ/g)", (x1, x2) => tpePotential(model?.evaluate(x1, x2).acquisition ?? 0)),
   })), [densityMeshes, model, setInspection]);
   const preparedGp = useMemo(() => {
     if (isTop || !gpModel?.hasModel) return [];

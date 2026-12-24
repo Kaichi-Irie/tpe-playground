@@ -1,12 +1,13 @@
 export type Play3DSurfaceLayer = "objective" | "good" | "bad" | "acquisition" | "cmaes" | "gp-mean" | "gp-uncertainty" | "gp-acquisition";
+export type PotentialPolarity = "attractive" | "repulsive" | "neutral";
 // Plain drawing commands in SVG viewBox units. Thousands of these
 // are painted into one canvas, so no per-item DOM nodes, layout or style exist.
 export type Play3DSceneItem = { id: string; depth: number } & (
-  | { kind: "triangle"; x1: number; x2: number; layer: Play3DSurfaceLayer; points: readonly number[]; inspect: (x1: number, x2: number) => void; muted?: boolean }
+  | { kind: "triangle"; x1: number; x2: number; layer: Play3DSurfaceLayer; points: readonly number[]; inspect: (x1: number, x2: number) => void; muted?: boolean; tone?: number }
   | { kind: "segment"; points: readonly number[]; level?: number; muted?: boolean }
   | { kind: "boundary" | "grid"; points: readonly number[] }
-  | { kind: "quad"; layer: Play3DSurfaceLayer; alpha: number; points: readonly number[]; muted?: boolean }
-  | { kind: "field-contour"; layer: Play3DSurfaceLayer; points: readonly number[] }
+  | { kind: "quad"; layer: Play3DSurfaceLayer; alpha: number; points: readonly number[]; muted?: boolean; polarity?: PotentialPolarity }
+  | { kind: "field-contour"; layer: Play3DSurfaceLayer; points: readonly number[]; polarity?: PotentialPolarity }
   | { kind: "guide"; points: readonly number[]; dashOffset: number }
   | { kind: "floor-anchor"; x: number; y: number }
   | { kind: "candidate"; x: number; y: number; selected: boolean; inspect: () => void }

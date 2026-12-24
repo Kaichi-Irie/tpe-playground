@@ -42,7 +42,7 @@ it("reports the evaluated coordinates, constraint, and only visible fitted field
   const base = "x₁ = -1.125, x₂ = 0.250 · f(x) = 1.250";
   expect(formatTopInspection(point, { evaluate, hasDensities: false }, visible)).toBe(base);
   expect(formatTopInspection(point, { evaluate, hasDensities: true }, visible, () => false))
-    .toBe(`${base} · Infeasible · ℓ(x) = 0.02000 · log ℓ/g = 0.6931`);
+    .toBe(`${base} · Infeasible · ℓ(x) = 0.02000 · −log ℓ/g = -0.6931`);
   expect(evaluate).toHaveBeenLastCalledWith(-1.125, 0.25);
 });
 
@@ -52,7 +52,7 @@ it("builds translucent fills and contours for fitted layers in painter order", (
   const { trials } = moveTwoParamPlayback(emptyTwoParamPlayback(), 2);
   const items = createTopFieldItems(buildTwoParamView(trials), visible);
   expect([...new Set(items.map(({ layer }) => layer))]).toEqual(["bad", "good", "acquisition"]);
-  for (const [layer, peak] of [["bad", 0.34], ["good", 0.42], ["acquisition", 0.32]] as const) {
+  for (const [layer, peak] of [["bad", 0.34], ["good", 0.42], ["acquisition", 0.44]] as const) {
     const fills = items.flatMap((item) => item.kind === "quad" && item.layer === layer ? [item.alpha] : []);
     expect(Math.min(...fills)).toBeGreaterThanOrEqual(0.02 * peak);
     expect(Math.max(...fills)).toBeLessThanOrEqual(peak);
@@ -61,19 +61,25 @@ it("builds translucent fills and contours for fitted layers in painter order", (
   }
 });
 
-it("draws Acquisition fills and contours only on the positive side of the grid when its peak is positive", () => {
-  const grid = [-4, -3, -1, 0, 2, 4].map((acquisition, i) => [-5, 5].map((x2) => ({
+it("draws diverging attractive, repulsive, and neutral zero-potential items across signed Acquisition grids", () => {
+  const grid = [-4, -2, -1, 0, 2, 4].map((acquisition, i) => [-5, 5].map((x2) => ({
     x1: -5 + i * 2, x2, objective: 0, good: 0, bad: 0, acquisition,
   })));
   const model = buildTwoParamView([]);
   const items = createTopFieldItems({
     ...model, hasDensities: true, grid, scales: { ...model.scales, acquisition: [-4, 4] },
   }, { good: false, bad: false, acquisition: true });
-  expect(items.some(({ kind }) => kind === "quad")).toBe(true);
-  expect(items.some(({ kind }) => kind === "field-contour")).toBe(true);
-  for (const { points: [startX, , endX] } of items) {
-    expect(Math.min(startX, endX)).toBeGreaterThanOrEqual(1);
-  }
+  const attractiveQuads = items.filter((item) => item.kind === "quad" && item.polarity === "attractive");
+  const repulsiveQuads = items.filter((item) => item.kind === "quad" && item.polarity === "repulsive");
+  expect(attractiveQuads.length).toBeGreaterThan(0);
+  expect(repulsiveQuads.length).toBeGreaterThan(0);
+  // log ℓ/g > 0 lies at x₁ > 1 (negative potential = attractive blue wells)
+  for (const quad of attractiveQuads) expect(Math.min(quad.points[0], quad.points[2])).toBeGreaterThanOrEqual(1);
+  // log ℓ/g < 0 lies at x₁ <= 1 (positive potential = repulsive orange ridges)
+  for (const quad of repulsiveQuads) expect(Math.max(quad.points[0], quad.points[2])).toBeLessThanOrEqual(1);
+  expect(items.some((item) => item.kind === "field-contour" && item.polarity === "attractive")).toBe(true);
+  expect(items.some((item) => item.kind === "field-contour" && item.polarity === "repulsive")).toBe(true);
+  expect(items.some((item) => item.kind === "field-contour" && item.polarity === "neutral")).toBe(true);
 });
 
 it("shades and contours the selected GP fields with clearer cells near observations", () => {

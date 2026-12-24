@@ -9,6 +9,7 @@ interface TwoParamSurfaceTriangle {
   x1: number;
   x2: number;
   muted?: boolean;
+  tone?: number;
 }
 interface TwoParamPreparedSurface {
   vertices: TwoParamSurfaceVertex[];
@@ -25,7 +26,9 @@ export function prepareTwoParamSurface(mesh: TwoParamSurfaceVertex[][], layer: P
   function add(id: string, a: number, b: number, c: number) {
     const x1 = (vertices[a].x1 + vertices[b].x1 + vertices[c].x1) / 3;
     const x2 = (vertices[a].x2 + vertices[b].x2 + vertices[c].x2) / 3;
-    triangles.push({ id, a, b, c, x1, x2, muted: feasible && !feasible(x1, x2) });
+    const ta = vertices[a].tone, tb = vertices[b].tone, tc = vertices[c].tone;
+    const tone = ta !== undefined && tb !== undefined && tc !== undefined ? (ta + tb + tc) / 3 : undefined;
+    triangles.push({ id, a, b, c, x1, x2, muted: feasible && !feasible(x1, x2), tone });
   }
   let offset = 0;
   for (let i = 0; i < mesh.length - 1; i++) {
@@ -43,8 +46,8 @@ export function prepareTwoParamSurface(mesh: TwoParamSurfaceVertex[][], layer: P
 // Each shared vertex is projected once; triangles reference the projected values.
 export function projectTwoParamSurface(surface: TwoParamPreparedSurface, project: (x1: number, x2: number, height: number) => TwoParamProjectedPoint): Play3DSceneItem[] {
   const points = surface.vertices.map((p) => project(p.x1, p.x2, p.height));
-  return surface.triangles.map(({ id, a, b, c, x1, x2, muted }) => ({
-    id, x1, x2, inspect: surface.inspect, muted, kind: "triangle", layer: surface.layer,
+  return surface.triangles.map(({ id, a, b, c, x1, x2, muted, tone }) => ({
+    id, x1, x2, inspect: surface.inspect, muted, tone, kind: "triangle", layer: surface.layer,
     depth: (points[a].depth + points[b].depth + points[c].depth) / 3,
     points: [points[a].x, points[a].y, points[b].x, points[b].y, points[c].x, points[c].y],
   }));

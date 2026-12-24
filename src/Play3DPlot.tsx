@@ -369,7 +369,7 @@ export const Play3DPlot = memo(function Play3DPlot(props: Play3DPlotProps) {
       }}
       onClick={(event) => { if (isTop && !topDidPan.current) inspectAt(event); }}
       onKeyDown={onSceneKeyDown}>
-      <title>{isCmaEs ? "Objective, CMA-ES Gaussian distribution and mean path" : isGp ? "Objective and GP mean, uncertainty and acquisition" : isRandom ? "Objective and uniform random observations" : isTop ? "Objective and density contours viewed from above" : "Objective landscape, good and bad densities, and optional log density ratio"}</title>
+      <title>{isCmaEs ? "Objective, CMA-ES Gaussian distribution and mean path" : isGp ? "Objective and GP mean, uncertainty and acquisition" : isRandom ? "Objective and uniform random observations" : isTop ? "Objective and density contours viewed from above" : "Objective landscape, good and bad densities, and optional acquisition potential"}</title>
       {isTop ? <>
         <defs><clipPath id={topClipId}><rect {...topClip} /></clipPath></defs>
         <g clipPath={`url(#${topClipId})`}>{markers}</g>

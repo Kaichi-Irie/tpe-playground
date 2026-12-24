@@ -202,3 +202,39 @@ it("ignores collapsed triangles in surface hit testing", () => {
   };
   expect(hitTestPlay3DScene([item], 8, 8, 1)).toBeNull();
 });
+
+it("paints diverging TPE potential triangles, Top View quads, and solid/dashed contours", () => {
+  const fills: [string, number][] = [];
+  const strokes: { color: string; alpha: number; dash: number[] }[] = [];
+  let currentDash: number[] = [];
+  const ctx = {
+    setTransform: vi.fn(), clearRect: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), closePath: vi.fn(),
+    fillStyle: "", strokeStyle: "", globalAlpha: 1, lineWidth: 0,
+    setLineDash: vi.fn((dash: number[]) => { currentDash = dash; }),
+    fill: () => fills.push([ctx.fillStyle, ctx.globalAlpha]),
+    fillRect: () => fills.push([ctx.fillStyle, ctx.globalAlpha]),
+    stroke: () => strokes.push({ color: ctx.strokeStyle, alpha: ctx.globalAlpha, dash: [...currentDash] }),
+  };
+  const canvas = { clientWidth: 100, clientHeight: 100, getContext: () => ctx } as unknown as HTMLCanvasElement;
+  vi.stubGlobal("getComputedStyle", () => ({ getPropertyValue: (token: string) => token }));
+  try {
+    drawScene(canvas, [
+      { id: "well", kind: "triangle", x1: 0, x2: 0, layer: "acquisition", depth: 0, tone: -0.75, points: [0, 0, 10, 10, 20, 0], inspect: vi.fn() },
+      { id: "flat", kind: "triangle", x1: 0, x2: 0, layer: "acquisition", depth: 0, tone: 0, points: [0, 0, 10, 10, 20, 0], inspect: vi.fn() },
+      { id: "ridge", kind: "triangle", x1: 0, x2: 0, layer: "acquisition", depth: 0, tone: 0.75, points: [0, 0, 10, 10, 20, 0], inspect: vi.fn() },
+      { id: "q-good", kind: "quad", layer: "acquisition", polarity: "attractive", depth: 0, alpha: 0.25, points: [0, 10, 10, 0] },
+      { id: "q-bad", kind: "quad", layer: "acquisition", polarity: "repulsive", depth: 0, alpha: 0.2, points: [10, 10, 20, 0] },
+      { id: "iso-good", kind: "field-contour", layer: "acquisition", polarity: "attractive", depth: 0, points: [0, 0, 10, 10] },
+      { id: "iso-bad", kind: "field-contour", layer: "acquisition", polarity: "repulsive", depth: 0, points: [10, 0, 20, 10] },
+      { id: "iso-zero", kind: "field-contour", layer: "acquisition", polarity: "neutral", depth: 0, points: [5, 0, 5, 10] },
+    ], [], { x: 0, y: 0, width: 100, height: 100 });
+    expect(fills.map(([token]) => token)).toEqual(["--potential-low", "--neutral-point", "--potential-high", "--potential-low", "--potential-high"]);
+    expect(strokes.slice(-3)).toEqual([
+      { color: "--potential-low-line", alpha: 0.85, dash: [] },
+      { color: "--potential-high-line", alpha: 0.85, dash: [5, 3.5] },
+      { color: "--neutral-point", alpha: 0.65, dash: [2.5, 3] },
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -57,7 +57,7 @@ export function drawScene(canvas: HTMLCanvasElement, items: readonly Play3DScene
 
   // Consecutive contour segments share one stroke call; surfaces keep one fill
   // per triangle so translucent overlaps accumulate exactly as SVG painted them.
-  const lineStyles = {
+  const lineStyles: Record<string, { token: string; alpha: number; width: number; dash?: readonly [number, number] }> = {
     contour: { token: "--objective", alpha: 0.7, width: 1.1 },
     muted: { token: "--neutral-point", alpha: 0.28, width: 1.1 },
     boundary: { token: "--constraint-boundary", alpha: 0.95, width: 1.8 },
@@ -66,25 +66,31 @@ export function drawScene(canvas: HTMLCanvasElement, items: readonly Play3DScene
     good: { token: "--good", alpha: 0.8, width: 1.1 },
     bad: { token: "--bad", alpha: 0.8, width: 1.1 },
     acquisition: { token: "--acquisition", alpha: 0.8, width: 1.1 },
+    "potential-attractive": { token: "--potential-low-line", alpha: 0.85, width: 1.15 },
+    "potential-repulsive": { token: "--potential-high-line", alpha: 0.85, width: 1.1, dash: [5, 3.5] },
+    "potential-neutral": { token: "--neutral-point", alpha: 0.65, width: 1.0, dash: [2.5, 3] },
     cmaes: { token: "--cmaes", alpha: 0.8, width: 1.1 },
     "gp-mean": { token: "--gp", alpha: 0.8, width: 1.1 },
     "gp-uncertainty": { token: "--gp-soft", alpha: 0.8, width: 1.1 },
     "gp-acquisition": { token: "--gp-acq", alpha: 0.8, width: 1.1 },
   };
-  let lineStyle: keyof typeof lineStyles | undefined;
+  let lineStyle: string | undefined;
   const flushContour = () => {
     if (!lineStyle) return;
-    const { token, alpha, width } = lineStyles[lineStyle];
+    const { token, alpha, width, dash } = lineStyles[lineStyle];
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = color(token);
     ctx.lineWidth = width / fit.scale;
+    if (dash) ctx.setLineDash([dash[0] / fit.scale, dash[1] / fit.scale]);
     ctx.stroke();
+    if (dash) ctx.setLineDash([]);
     lineStyle = undefined;
   };
   for (const item of items) {
     if (item.kind === "segment" || item.kind === "boundary" || item.kind === "grid" || item.kind === "field-contour") {
       const nextStyle = item.kind === "segment" ? (item.muted ? "muted" : "contour")
-        : item.kind === "field-contour" ? item.layer : item.kind;
+        : item.kind === "field-contour" ? (item.layer === "acquisition" && item.polarity ? `potential-${item.polarity}` : item.layer)
+          : item.kind;
       if (lineStyle !== nextStyle) {
         flushContour();
         ctx.beginPath();
@@ -98,15 +104,30 @@ export function drawScene(canvas: HTMLCanvasElement, items: readonly Play3DScene
     if (item.kind === "quad") {
       const [ax, ay, bx, by] = item.points;
       ctx.globalAlpha = item.alpha;
-      ctx.fillStyle = color(item.muted ? "--neutral-point" : surfaceStyles[item.layer].color);
+      const quadToken = item.muted ? "--neutral-point"
+        : item.layer === "acquisition" && item.polarity
+          ? (item.polarity === "attractive" ? "--potential-low" : item.polarity === "repulsive" ? "--potential-high" : "--neutral-point")
+          : surfaceStyles[item.layer].color;
+      ctx.fillStyle = color(quadToken);
       ctx.fillRect(ax, ay, bx - ax, by - ay);
     } else if (item.kind === "triangle") {
       const surface = surfaceStyles[item.layer];
       const [ax, ay, bx, by, cx, cy] = item.points;
       ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.lineTo(cx, cy); ctx.closePath();
-      const value = color(item.muted ? "--neutral-point" : surface.color);
-      ctx.globalAlpha = (item.muted ? 0.035 : surface.fill); ctx.fillStyle = value; ctx.fill();
-      if (surface.stroke) { ctx.globalAlpha = surface.stroke; ctx.strokeStyle = value; ctx.lineWidth = 0.35; ctx.stroke(); }
+      if (item.layer === "acquisition" && item.tone !== undefined && !item.muted) {
+        const mag = Math.min(1, Math.abs(item.tone));
+        const neutral = mag < 0.04;
+        const fillToken = neutral ? "--neutral-point" : item.tone < 0 ? "--potential-low" : "--potential-high";
+        const strokeToken = neutral ? "--neutral-point" : item.tone < 0 ? "--potential-low-line" : "--potential-high-line";
+        const fillAlpha = neutral ? 0.07 : 0.08 + 0.46 * mag;
+        const strokeAlpha = neutral ? 0.14 : 0.14 + 0.32 * mag;
+        ctx.globalAlpha = fillAlpha; ctx.fillStyle = color(fillToken); ctx.fill();
+        ctx.globalAlpha = strokeAlpha; ctx.strokeStyle = color(strokeToken); ctx.lineWidth = 0.35; ctx.stroke();
+      } else {
+        const value = color(item.muted ? "--neutral-point" : surface.color);
+        ctx.globalAlpha = (item.muted ? 0.035 : surface.fill); ctx.fillStyle = value; ctx.fill();
+        if (surface.stroke) { ctx.globalAlpha = surface.stroke; ctx.strokeStyle = value; ctx.lineWidth = 0.35; ctx.stroke(); }
+      }
     } else if (item.kind === "ellipse-fill" || item.kind === "ellipse-segment" || item.kind === "mean-path" || item.kind === "mean-drop") {
       const ellipse = item.kind === "ellipse-segment" ? item : undefined;
       const outer = ellipse?.sigmaLevel === 2;

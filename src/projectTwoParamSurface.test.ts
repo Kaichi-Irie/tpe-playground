@@ -49,4 +49,15 @@ describe("prepared surface projection", () => {
     expect(result.map((item) => item.id)).toEqual(["good-0-0-0", "good-0-0-1"]);
     expect(projectTwoParamSurface(prepareTwoParamSurface([], "good", () => {}), () => { throw new Error("Empty mesh"); })).toEqual([]);
   });
+
+  it("averages vertex tone onto each projected triangle when provided", () => {
+    const mesh: TwoParamSurfaceVertex[][] = [
+      [{ x1: -5, x2: -5, height: 0.2, tone: -0.6 }, { x1: -5, x2: 5, height: 0.5, tone: 0 }],
+      [{ x1: 5, x2: -5, height: 0.8, tone: 0.6 }, { x1: 5, x2: 5, height: 0.5, tone: 0.3 }],
+    ];
+    const projected = projectTwoParamSurface(prepareTwoParamSurface(mesh, "acquisition", () => {}), (x, y, depth) => ({ x, y, depth }));
+    const tones = projected.map((item) => (item.kind === "triangle" ? item.tone : undefined));
+    expect(tones[0]).toBeCloseTo((-0.6 + 0.6 + 0.3) / 3);
+    expect(tones[1]).toBeCloseTo((-0.6 + 0.3 + 0) / 3);
+  });
 });

@@ -16,6 +16,10 @@
   --bad: #d55e00;
   --objective: #454545;
   --acquisition: #a34780;
+  --potential-low: #2b5cc4;
+  --potential-high: #c8322b;
+  --potential-low-line: #2b5cc4;
+  --potential-high-line: #c8322b;
   --sampler-cmaes: #0f9d58;
   --sampler-gp: #7c3aed;
   --gp: var(--sampler-gp);
@@ -69,6 +73,10 @@
   --bad: #e69f00;
   --objective: #e5e5e5;
   --acquisition: #cc79a7;
+  --potential-low: #3b82f6;
+  --potential-high: #ef4444;
+  --potential-low-line: #60a5fa;
+  --potential-high-line: #f87171;
   --sampler-cmaes: #34d399;
   --sampler-gp: #a78bfa;
   --gp: var(--sampler-gp);
@@ -591,6 +599,7 @@ header { height: 64px; padding: 10px 0; border: 0; }
 .play-3d .scene-panel-content dl > div { display: flex; justify-content: space-between; padding: 6px 0; }
 .play-3d .scene-panel-content dd { margin: 0; }
 .play-3d .canvas-plot .legend { padding: 6px 20px 0; }
+.play-3d .tpe-legend .acquisition .swatch { height: 5px; border-radius: 2px; background: linear-gradient(to right, var(--potential-low) 0%, color-mix(in srgb, var(--surface) 75%, var(--border)) 50%, var(--potential-high) 100%); }
 .play-3d .scene-stage { position: relative; flex: 1; min-height: 0; }
 .play-3d :is(.scene-play-3d, .scene-canvas-play-3d) { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; }
 .play-3d .view-controls { position: absolute; right: 16px; bottom: 8px; padding: 0; }
